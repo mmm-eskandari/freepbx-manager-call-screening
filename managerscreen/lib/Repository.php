@@ -199,20 +199,25 @@ class ManagerScreenRepository
     public function saveGroup($id, $name, array $members)
     {
         return $this->transaction(function () use ($id, $name, $members) {
-            if ($id) {
-                $this->run('UPDATE managerscreen_groups SET name = ? WHERE id = ?', array($name, (int) $id));
-                $groupId = (int) $id;
-            } else {
-                $this->run('INSERT INTO managerscreen_groups (name) VALUES (?)', array($name));
-                $groupId = (int) $this->db->lastInsertId();
-            }
-            $this->run('DELETE FROM managerscreen_group_members WHERE group_id = ?', array($groupId));
-            foreach (array_unique(array_map('strval', $members)) as $extension) {
-                $this->run('INSERT INTO managerscreen_group_members (group_id, extension) VALUES (?, ?)',
-                    array($groupId, $extension));
-            }
-            return $groupId;
+            return $this->writeGroup($id, $name, $members);
         });
+    }
+
+    private function writeGroup($id, $name, array $members)
+    {
+        if ($id) {
+            $this->run('UPDATE managerscreen_groups SET name = ? WHERE id = ?', array($name, (int) $id));
+            $groupId = (int) $id;
+        } else {
+            $this->run('INSERT INTO managerscreen_groups (name) VALUES (?)', array($name));
+            $groupId = (int) $this->db->lastInsertId();
+        }
+        $this->run('DELETE FROM managerscreen_group_members WHERE group_id = ?', array($groupId));
+        foreach (array_unique(array_map('strval', $members)) as $extension) {
+            $this->run('INSERT INTO managerscreen_group_members (group_id, extension) VALUES (?, ?)',
+                array($groupId, $extension));
+        }
+        return $groupId;
     }
 
     public function deleteGroup($id)
@@ -220,6 +225,35 @@ class ManagerScreenRepository
         $this->run("DELETE FROM managerscreen_allowed WHERE type = 'group' AND value = ?", array((string) (int) $id));
         $this->run('DELETE FROM managerscreen_group_members WHERE group_id = ?', array((int) $id));
         $this->run('DELETE FROM managerscreen_groups WHERE id = ?', array((int) $id));
+    }
+
+    // ---- Restore -----------------------------------------------------------
+
+    /**
+     * Replace all managers and groups, all or nothing. The call log is kept.
+     *
+     * @param array $data Checked data from ManagerScreenBackup::parse()
+     */
+    public function replaceSettings(array $data)
+    {
+        $this->transaction(function () use ($data) {
+            foreach (array('allowed', 'managers', 'group_members', 'groups') as $name) {
+                $this->run("DELETE FROM managerscreen_$name");
+            }
+            $ids = array();
+            foreach ($data['groups'] as $group) {
+                $ids[$group['name']] = $this->writeGroup(0, $group['name'], $group['members']);
+            }
+            foreach ($data['managers'] as $manager) {
+                $groupIds = array();
+                foreach ($manager['allowed_groups'] as $name) {
+                    $groupIds[] = $ids[$name];
+                }
+                $manager['id'] = 0;
+                $manager['allowed_groups'] = $groupIds;
+                $this->writeManager($manager);
+            }
+        });
     }
 
     // ---- Call log ----------------------------------------------------------

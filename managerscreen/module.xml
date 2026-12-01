@@ -9,7 +9,7 @@
 	<category>Applications</category>
 	<description>Screens calls to managers: allowed callers are put through, everyone else goes to the assistant.</description>
 	<changelog>
-		*16.0.2.0* Copy rules between managers, duplicate a manager, Help tab.
+		*16.0.2.0* Copy rules between managers, duplicate a manager, backup and restore of settings, Help tab.
 		*16.0.1.0* First version: managers, allowed callers and groups, quick modes, rule tester, call log, import.
 	</changelog>
 	<menuitems>

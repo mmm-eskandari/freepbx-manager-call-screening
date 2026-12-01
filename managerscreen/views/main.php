@@ -43,6 +43,7 @@ $tabs = array(
     'tester' => 'Rule Tester',
     'log' => 'Call Log',
     'import' => 'Import',
+    'backup' => 'Backup',
     'help' => 'Help',
 );
 $parents = array('edit' => 'managers', 'copy' => 'managers', 'group_edit' => 'groups');

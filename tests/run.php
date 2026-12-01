@@ -8,6 +8,7 @@ $root = dirname(__DIR__);
 require "$root/managerscreen/lib/Engine.php";
 require "$root/managerscreen/lib/Repository.php";
 require "$root/managerscreen/lib/Importer.php";
+require "$root/managerscreen/lib/Backup.php";
 
 $passed = 0;
 $failed = 0;
@@ -215,6 +216,80 @@ try {
 } catch (Exception $e) {
 }
 check('saveManagers rolls back', 'normal', $byExt('601')['mode']);
+
+// ---- Backup and restore --------------------------------------------------------
+$repo->uninstall();
+$repo->install();
+$groupId = $repo->saveGroup(0, 'Leads', array('640', '641'));
+foreach ($parsed['managers'] as $manager) {
+    if ($manager['extension'] === '600') {
+        $manager['allowed_groups'] = array($groupId);
+    }
+    $repo->saveManager($manager);
+}
+$snapshot = function () use ($repo) {
+    return ManagerScreenBackup::settings($repo->getManagers(), $repo->getGroups());
+};
+$original = $snapshot();
+$file = ManagerScreenBackup::export($repo->getManagers(), $repo->getGroups(), '16.0.2.0', '2026-01-01T00:00:00+00:00');
+$read = ManagerScreenBackup::parse($file);
+check('backup: valid', array(), $read['errors']);
+check('backup: unchanged settings show no difference', false,
+    ManagerScreenBackup::compare($original, $read['data'])['changed']);
+
+// Change things, then restore.
+$repo->addLog($entry);
+$repo->deleteManager($byExt('601')['id']);
+$repo->setMode($byExt('600')['id'], 'open');
+$repo->saveGroup(0, 'Extra', array('650'));
+$changed = $snapshot();
+$diff = ManagerScreenBackup::compare($changed, $read['data']);
+check('restore preview: managers', array('added' => array('601'), 'removed' => array(), 'changed' => array('600')),
+    $diff['managers']);
+check('restore preview: groups', array('added' => array(), 'removed' => array('Extra'), 'changed' => array()),
+    $diff['groups']);
+check('restore preview: needs apply', true, $diff['needs_apply']);
+check('restore: fingerprint follows current settings', false,
+    ManagerScreenBackup::fingerprint($changed, $read['data']) === ManagerScreenBackup::fingerprint($original, $read['data']));
+$repo->replaceSettings($read['data']);
+check('restore: settings are back', $original, $snapshot());
+check('restore: group rules work', 'ALLOW allowed_group', decideFor($repo, $byExt('600')['id'], 'internal', '640'));
+check('restore: call log kept', 1, $repo->searchLog(array(), 50, 0)['total']);
+
+$modeOnly = $read['data'];
+$modeOnly['managers'][0]['mode'] = 'open';
+check('restore: mode only is live', false, ManagerScreenBackup::compare($original, $modeOnly)['needs_apply']);
+
+// A bad file is refused as a whole.
+$good = json_decode($file, true);
+$bad = array(
+    'not json' => 'hello',
+    'other json' => '{"a":1}',
+    'too large' => str_repeat(' ', ManagerScreenBackup::MAX_BYTES + 1),
+);
+$edits = array(
+    'future version' => function (&$f) { $f['format_version'] = 2; },
+    'dialplan text as assistant' => function (&$f) { $f['managers'][0]['assistant'] = '500);System(x'; },
+    'trailing newline' => function (&$f) { $f['managers'][0]['assistant'] = "500\n"; },
+    'number instead of text' => function (&$f) { $f['managers'][0]['extension'] = 600; },
+    'text instead of boolean' => function (&$f) { $f['managers'][0]['enabled'] = 'false'; },
+    'unknown mode' => function (&$f) { $f['managers'][0]['mode'] = 'x'; },
+    'duplicate manager' => function (&$f) { $f['managers'][] = $f['managers'][0]; },
+    'protected assistant' => function (&$f) { $f['managers'][0]['assistant'] = '601'; },
+    'missing group' => function (&$f) { $f['groups'] = array(); },
+    'duplicate group' => function (&$f) { $f['groups'][] = $f['groups'][0]; },
+    'bad member' => function (&$f) { $f['groups'][0]['members'][] = array('1'); },
+    'missing field' => function (&$f) { unset($f['managers'][0]['mode']); },
+);
+foreach ($edits as $name => $edit) {
+    $copyOfFile = $good;
+    $edit($copyOfFile);
+    $bad[$name] = json_encode($copyOfFile);
+}
+foreach ($bad as $name => $text) {
+    $r = ManagerScreenBackup::parse($text);
+    check("backup refused: $name", true, $r['data'] === null && count($r['errors']) > 0);
+}
 
 $repo->uninstall();
 echo "$passed passed, $failed failed\n";

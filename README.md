@@ -12,6 +12,7 @@ Screens calls to managers. Allowed callers are put through; everyone else goes t
 - Separate internal and external screening
 - Quick modes: Normal, Block all (assistant only), Open (everyone)
 - Copy rules between managers (add or replace, with preview) and duplicate a manager
+- Download a backup of all settings, and restore it with a preview
 - Built-in Help tab
 - Rule tester and call log (entries are kept for 180 days)
 - Import from `extensions_custom.conf`
@@ -50,6 +51,11 @@ fwconsole ma list | grep managerscreen   # shows the new version
 ```
 
 Settings and the call log are kept.
+
+## Backup and restore
+
+On the **Backup** tab, **Download backup** saves managers and groups as a JSON file. Restore replaces all of them,
+after a preview. Download a backup before upgrading or uninstalling, and keep the file private.
 
 ## Build the package
 
@@ -147,7 +153,8 @@ Check these on your PBX, along with the company directory, before relying on scr
 ## Limits of this version
 
 - Only FreePBX administrators can use the page.
-- The module's settings are not included in FreePBX Backup & Restore. Back up the database tables:
+- The module's settings are not included in FreePBX Backup & Restore. Use the **Backup** tab to download them.
+  The file does not include the call log. To back up the database tables, including the log:
 
   ```bash
   mysqldump asterisk managerscreen_managers managerscreen_allowed managerscreen_groups \

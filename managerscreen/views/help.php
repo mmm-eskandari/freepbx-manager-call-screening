@@ -55,7 +55,16 @@
     </tbody>
 </table>
 
-<h3>6. What is not screened</h3>
+<h3>6. Backup and restore</h3>
+<ul>
+    <li>On the <a href="<?php echo ms_h(ms_url('backup')); ?>">Backup</a> tab, <strong>Download backup</strong> saves all managers and groups to a file.</li>
+    <li>Restore <strong>replaces all</strong> managers and groups with the file's contents. Check the preview first.</li>
+    <li>The call log is not in the file, and restoring does not change it.</li>
+    <li>FreePBX Backup &amp; Restore does not include these settings, so download a backup after important changes and before upgrading or uninstalling.</li>
+    <li>The file lists your extensions and call rules. Store it privately.</li>
+</ul>
+
+<h3>7. What is not screened</h3>
 <ul>
     <li>Ring groups and queues that include the manager</li>
     <li>Call pickup, intercom and paging</li>
@@ -63,20 +72,20 @@
     <li>Any call that rings the manager's devices without going through the manager's extension</li>
 </ul>
 
-<h3>7. Troubleshooting</h3>
+<h3>8. Troubleshooting</h3>
 <table class="table table-bordered">
     <thead><tr><th>Problem</th><th>What to check</th></tr></thead>
     <tbody>
         <tr><td>A new manager is not screened</td><td>Click Apply Config. Make sure screening is enabled.</td></tr>
         <tr><td>Changes on this page have no effect</td><td>Look for the red "Old rules found" warning. Old rules in extensions_custom.conf take priority.</td></tr>
         <tr><td>Every call goes to the assistant and nothing is logged</td><td>The screening script is probably failing. In this case calls go to the assistant, except calls from the assistant, even for disabled or Open managers. Run <code>asterisk -rvvv</code> and look for "managerscreen" messages.</td></tr>
-        <tr><td>A call rang the manager but is not in the log</td><td>It may have used a route that is not screened. See section 6.</td></tr>
+        <tr><td>A call rang the manager but is not in the log</td><td>It may have used a route that is not screened. See section 7.</td></tr>
         <tr><td>The log says Allowed, but the manager did not answer</td><td>The log shows where the call was sent, not whether it was answered. Use CDR Reports.</td></tr>
     </tbody>
 </table>
 <p>Call log entries are deleted after <?php echo (int) $log_days; ?> days.</p>
 
-<h3>8. About</h3>
+<h3>9. About</h3>
 <p>
     Manager Call Screening, version <?php echo ms_h($version); ?><br>
     By Mohammad (mmm-eskandari) &middot;

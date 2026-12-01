@@ -162,10 +162,10 @@ class ManagerScreenEngine
         $assistant = (string) $data['assistant'];
         $id = isset($data['id']) ? (int) $data['id'] : 0;
 
-        if (!preg_match('/^\d{2,10}$/', $ext)) {
+        if (!preg_match('/^\d{2,10}\z/', $ext)) {
             $errors[] = 'Choose a manager extension.';
         }
-        if (!preg_match('/^\d{2,10}$/', $assistant)) {
+        if (!preg_match('/^\d{2,10}\z/', $assistant)) {
             $errors[] = 'Choose an assistant extension.';
         }
         if ($ext !== '' && $ext === $assistant) {
