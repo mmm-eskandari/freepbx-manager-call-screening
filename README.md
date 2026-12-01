@@ -119,7 +119,91 @@ fwconsole reload
 ```
 
 If you edited `extensions_custom.conf` for other reasons after installing, restore only the screening rules by hand.
-`fwconsole ma uninstall managerscreen` also deletes the module's settings and call log.
+This only disables the module and keeps its data. To remove it, see [Uninstall completely](#uninstall-completely).
+
+## Uninstall completely
+
+This removes the module, its settings, restore points and call log from the PBX. **Deleted data cannot be recovered
+without a backup.** Do this outside busy hours. Run the commands as root, one at a time, and stop if one fails.
+
+### 1. Back up
+
+- Make a FreePBX backup (**Admin > Backup & Restore**). It does not include this module's data.
+- On the **Backup & Import** tab, click **Download backup** to save managers and groups.
+- To keep the call log, use **Export to CSV** on the **Call Log** tab (up to 50,000 entries per export).
+- To keep a copy of all the module's tables, including the full call log and restore points:
+
+  ```bash
+  (umask 077; mysqldump asterisk managerscreen_managers managerscreen_allowed managerscreen_groups     managerscreen_group_members managerscreen_log managerscreen_snapshots managerscreen_applied     > /root/managerscreen-before-uninstall.sql)
+  ls -l /root/managerscreen-before-uninstall.sql
+  ```
+
+  Older module versions do not have all of these tables. If `mysqldump` says a table does not exist,
+  remove that name and run it again.
+
+### 2. Put your old rules back
+
+**Without this step, your managers have no screening after the uninstall.**
+
+- **You never switched over** (the old rules are still active in `extensions_custom.conf`): change nothing and go to step 3.
+- **You switched over:** edit `/etc/asterisk/extensions_custom.conf` and remove the `;` that you added in front of the
+  old rules. First keep a copy of the current file:
+
+  ```bash
+  cp -p /etc/asterisk/extensions_custom.conf /root/extensions_custom.conf.before-uninstall
+  ```
+
+  The old rules do not include changes that you made later in the module, such as new managers or allowed callers.
+  Check them against your downloaded backup and add any missing rules.
+
+  Copying `/root/extensions_custom.conf.before-managerscreen` over the file also works, but only if you have made
+  no other changes to the file since that copy was saved. It overwrites the whole file.
+
+Do not reload yet. The reload in step 3 activates the old rules and removes the module's check together.
+
+### 3. Uninstall and delete the files
+
+```bash
+fwconsole ma uninstall managerscreen                  # deletes the module's database tables
+rm -rf /var/www/html/admin/modules/managerscreen      # module files
+rm -f /var/lib/asterisk/agi-bin/managerscreen.php     # copy of the call script
+fwconsole reload                                      # also applies any other pending FreePBX changes
+```
+
+Delete the files only after `fwconsole ma uninstall` succeeds, and run the reload straight after deleting them.
+Until the reload, calls to protected managers use the fail-safe rule and go to the assistant.
+
+### 4. Check
+
+```bash
+fwconsole ma list | grep managerscreen                    # no output
+ls -d /var/www/html/admin/modules/managerscreen           # No such file or directory
+ls /var/lib/asterisk/agi-bin/managerscreen.php            # No such file or directory
+grep -rl managerscreen /etc/asterisk/                     # should list nothing (see below)
+asterisk -rx "dialplan show sub-managerscreen"            # reports that the context does not exist
+mysql asterisk -e "SHOW TABLES LIKE 'managerscreen%'"     # no output
+```
+
+If `grep` lists only a file where you mentioned the module yourself, for example in a comment, that is fine.
+
+Refresh the FreePBX page: **Applications > Manager Call Screening** should be gone. Then call each manager from an
+allowed extension, an unlisted extension and outside, to confirm that your old rules work.
+
+### 5. Clean up (optional)
+
+The uninstall does not delete files that you created or downloaded: the package in `/tmp`, the copies and database
+dump in `/root`, and the JSON and CSV files on your computer. They can contain extensions, call rules and caller
+numbers. Keep what you need for a while, store it privately, and delete the rest. To delete the package:
+
+```bash
+rm -f /tmp/managerscreen.tar.gz
+```
+
+### Reinstall later
+
+Follow [Install](#install), then restore your downloaded JSON file on the **Backup & Import** tab. Click
+**Apply Config**, then follow [Step 2](#step-2-switch-over-your-real-rules) from item 3 to remove the old rules.
+The JSON file does not bring back the call log or restore points.
 
 ## When changes take effect
 
