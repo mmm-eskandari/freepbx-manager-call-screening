@@ -1,0 +1,24 @@
+<module>
+	<rawname>managerscreen</rawname>
+	<repo>unsupported</repo>
+	<name>Manager Call Screening</name>
+	<version>16.0.1.0</version>
+	<publisher>Internal</publisher>
+	<license>GPLv3+</license>
+	<licenselink>http://www.gnu.org/licenses/gpl-3.0.txt</licenselink>
+	<category>Applications</category>
+	<description>Screens calls to managers: allowed callers are put through, everyone else goes to the assistant.</description>
+	<changelog>
+		*16.0.1.0* First version: managers, allowed callers and groups, quick modes, rule tester, call log, import.
+	</changelog>
+	<menuitems>
+		<managerscreen>Manager Call Screening</managerscreen>
+	</menuitems>
+	<depends>
+		<version>16.0</version>
+		<module>core</module>
+	</depends>
+	<supported>
+		<version>16.0</version>
+	</supported>
+</module>
