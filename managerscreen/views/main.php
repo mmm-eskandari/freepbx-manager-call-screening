@@ -43,8 +43,9 @@ $tabs = array(
     'tester' => 'Rule Tester',
     'log' => 'Call Log',
     'import' => 'Import',
+    'help' => 'Help',
 );
-$parents = array('edit' => 'managers', 'group_edit' => 'groups');
+$parents = array('edit' => 'managers', 'copy' => 'managers', 'group_edit' => 'groups');
 $activeTab = isset($parents[$view]) ? $parents[$view] : $view;
 ?>
 <style>

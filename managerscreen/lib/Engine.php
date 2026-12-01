@@ -192,6 +192,131 @@ class ManagerScreenEngine
         return array_values(array_unique($errors));
     }
 
+    const COPY_ADD = 'add';
+    const COPY_REPLACE = 'replace';
+
+    public static function copyParts()
+    {
+        return array(
+            'allowed_extensions' => 'Allowed extensions',
+            'allowed_groups' => 'Allowed groups',
+            'screening' => 'Internal and external screening',
+            'assistant' => 'Assistant',
+            'mode' => 'Mode',
+        );
+    }
+
+    /**
+     * Work out the result of copying rules between managers. Changes nothing.
+     *
+     * @param array    $source      Manager to copy from
+     * @param int[]    $targetIds   Managers to copy to
+     * @param string[] $parts       Keys of copyParts()
+     * @param string   $method      COPY_ADD or COPY_REPLACE; only affects the two allowed lists
+     * @param array    $allManagers All existing manager records
+     * @return array errors, plans. A plan has: manager (the new record), added, removed,
+     *               settings (field => array(old, new)), changed, needs_apply
+     */
+    public static function planCopy(array $source, array $targetIds, array $parts, $method, array $allManagers)
+    {
+        $errors = array();
+        $parts = array_values(array_intersect(array_keys(self::copyParts()), $parts));
+        if (!$parts) {
+            $errors[] = 'Choose what to copy.';
+        }
+        if ($method !== self::COPY_ADD && $method !== self::COPY_REPLACE) {
+            $errors[] = 'Choose a copy method.';
+        }
+        $targets = array();
+        foreach ($allManagers as $manager) {
+            $id = (int) $manager['id'];
+            if ($id !== (int) $source['id'] && in_array($id, array_map('intval', $targetIds), true)) {
+                $targets[] = $manager;
+            }
+        }
+        if (!$targets) {
+            $errors[] = 'Choose at least one manager to copy to.';
+        }
+        if ($errors) {
+            return array('errors' => $errors, 'plans' => array());
+        }
+
+        $plans = array();
+        foreach ($targets as $old) {
+            $new = $old;
+            if (in_array('assistant', $parts, true)) {
+                $new['assistant'] = (string) $source['assistant'];
+            }
+            if (in_array('screening', $parts, true)) {
+                $new['screen_internal'] = (int) $source['screen_internal'];
+                $new['screen_external'] = (int) $source['screen_external'];
+            }
+            if (in_array('mode', $parts, true)) {
+                $new['mode'] = $source['mode'];
+            }
+
+            $added = array();
+            $removed = array();
+            foreach (array('allowed_extensions' => 'strval', 'allowed_groups' => 'intval') as $list => $cast) {
+                $before = array_map($cast, $old[$list]);
+                if (in_array($list, $parts, true)) {
+                    $values = array_map($cast, $source[$list]);
+                    if ($method === self::COPY_ADD) {
+                        $values = array_merge($before, $values);
+                    }
+                    if ($list === 'allowed_extensions') {
+                        // The manager and the assistant can always call, so they are not listed.
+                        $values = array_diff($values, array((string) $new['extension'], (string) $new['assistant']));
+                    }
+                    $values = array_values(array_unique($values));
+                    sort($values);
+                    $new[$list] = array_map($cast, $values);
+                }
+                $added[$list] = array_values(array_diff(array_map($cast, $new[$list]), $before));
+                $removed[$list] = array_values(array_diff($before, array_map($cast, $new[$list])));
+            }
+
+            $settings = array();
+            foreach (array('assistant', 'screen_internal', 'screen_external', 'mode') as $field) {
+                if ((string) $old[$field] !== (string) $new[$field]) {
+                    $settings[$field] = array($old[$field], $new[$field]);
+                }
+            }
+            $changed = $settings || array_filter($added) || array_filter($removed);
+            $plans[] = array(
+                'manager' => $new,
+                'added' => $added,
+                'removed' => $removed,
+                'settings' => $settings,
+                'changed' => (bool) $changed,
+                'needs_apply' => isset($settings['assistant']),
+            );
+        }
+
+        // Check the new records against how all managers would look after the copy.
+        if (in_array('assistant', $parts, true)) {
+            $after = array();
+            foreach ($allManagers as $manager) {
+                $after[(int) $manager['id']] = $manager;
+            }
+            foreach ($plans as $plan) {
+                $after[(int) $plan['manager']['id']] = $plan['manager'];
+            }
+            foreach ($plans as $plan) {
+                foreach (self::validateManager($plan['manager'], array_values($after)) as $error) {
+                    $errors[] = $plan['manager']['extension'] . ': ' . $error;
+                }
+            }
+        }
+        return array('errors' => $errors, 'plans' => $plans);
+    }
+
+    /** Identifies a previewed result, so that only what was previewed can be saved. */
+    public static function planFingerprint(array $plans)
+    {
+        return hash('sha256', json_encode($plans));
+    }
+
     private static function result($action, $destination, $reason)
     {
         return array('action' => $action, 'destination' => $destination, 'reason' => $reason);

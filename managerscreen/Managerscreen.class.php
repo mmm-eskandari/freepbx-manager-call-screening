@@ -119,6 +119,9 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
                 }
                 $this->redirect('managers');
                 break;
+            case 'copy_apply':
+                $this->handleCopy();
+                break;
             case 'delete_manager':
                 $this->repository->deleteManager($this->post('id'));
                 needreload();
@@ -136,7 +139,7 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
             case 'import_apply':
                 $this->handleImport();
                 break;
-            // "import_preview" changes nothing; showPage() renders it.
+            // "import_preview" and "copy_preview" change nothing; showPage() renders them.
         }
     }
 
@@ -153,6 +156,10 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
             'allowed_extensions' => $this->postDigits('allowed_extensions'),
             'allowed_groups' => $this->postDigits('allowed_groups'),
         );
+        // The manager and the assistant can always call, so they are not listed.
+        $data['allowed_extensions'] = array_values(array_diff(
+            $data['allowed_extensions'], array($data['extension'], $data['assistant'])
+        ));
         $errors = \ManagerScreenEngine::validateManager($data, $this->repository->getManagers());
         if ($errors) {
             $_SESSION['managerscreen_form'] = $data;
@@ -167,6 +174,60 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
             $this->flash('warning', 'Saved. Click Apply Config to activate this change.');
         } else {
             $this->flash('success', 'Saved. The change is active now.');
+        }
+        $this->redirect('managers');
+    }
+
+    /** @return array|null source, input, errors, plans */
+    private function buildCopyPlan($sourceId)
+    {
+        $source = $this->repository->getManager($sourceId);
+        if (!$source) {
+            return null;
+        }
+        $input = array(
+            'targets' => $this->postDigits('targets'),
+            'parts' => isset($_POST['parts']) && is_array($_POST['parts'])
+                ? array_values(array_filter($_POST['parts'], 'is_string')) : array(),
+            'method' => $this->post('method'),
+        );
+        $plan = \ManagerScreenEngine::planCopy(
+            $source, $input['targets'], $input['parts'], $input['method'], $this->repository->getManagers()
+        );
+        return array('source' => $source, 'input' => $input) + $plan;
+    }
+
+    private function handleCopy()
+    {
+        $copy = $this->buildCopyPlan($this->post('id'));
+        if (!$copy) {
+            $this->flash('danger', 'The manager to copy from no longer exists.');
+            $this->redirect('managers');
+        }
+        if ($copy['errors']
+            || !hash_equals(\ManagerScreenEngine::planFingerprint($copy['plans']), $this->post('fingerprint'))) {
+            $this->flash('danger', 'Nothing was copied. The choices or rules changed after the preview. Preview again.');
+            $this->redirect('copy', array('id' => $copy['source']['id']));
+        }
+        $managers = array();
+        $apply = false;
+        foreach ($copy['plans'] as $plan) {
+            if ($plan['changed']) {
+                $managers[] = $plan['manager'];
+                $apply = $apply || $plan['needs_apply'];
+            }
+        }
+        if (!$managers) {
+            $this->flash('success', 'Nothing to change.');
+            $this->redirect('managers');
+        }
+        $this->repository->saveManagers($managers);
+        $message = 'Rules copied to ' . implode(', ', array_column($managers, 'extension')) . '. ';
+        if ($apply) {
+            needreload();
+            $this->flash('warning', $message . 'Click Apply Config to activate the assistant change.');
+        } else {
+            $this->flash('success', $message . 'The change is active now.');
         }
         $this->redirect('managers');
     }
@@ -219,7 +280,7 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
 
     public function showPage()
     {
-        $views = array('managers', 'edit', 'groups', 'group_edit', 'tester', 'log', 'import');
+        $views = array('managers', 'edit', 'copy', 'groups', 'group_edit', 'tester', 'log', 'import', 'help');
         $view = isset($_GET['view']) && in_array($_GET['view'], $views, true) ? $_GET['view'] : 'managers';
 
         $data = array(
@@ -233,11 +294,32 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
         );
         unset($_SESSION['managerscreen_flash']);
 
-        if ($view === 'edit') {
+        if ($view === 'copy') {
+            $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
+            $isPreview = $this->post('ms_action') === 'copy_preview';
+            $copy = $isPreview ? $this->buildCopyPlan($id) : null;
+            $data['source'] = $this->repository->getManager($id);
+            $data['input'] = $copy ? $copy['input'] : array(
+                'targets' => array(), 'parts' => array('allowed_extensions', 'allowed_groups'), 'method' => 'add',
+            );
+            $data['copy'] = $copy;
+        } elseif ($view === 'help') {
+            $info = simplexml_load_file(__DIR__ . '/module.xml');
+            $data['version'] = $info ? (string) $info->version : '';
+            $data['log_days'] = self::LOG_DAYS;
+        } elseif ($view === 'edit') {
             $form = isset($_SESSION['managerscreen_form']) ? $_SESSION['managerscreen_form'] : null;
             unset($_SESSION['managerscreen_form']);
             if (!$form && !empty($_GET['id'])) {
                 $form = $this->repository->getManager($_GET['id']);
+            }
+            $data['duplicate_of'] = '';
+            if (!$form && !empty($_GET['duplicate'])) {
+                $original = $this->repository->getManager($_GET['duplicate']);
+                if ($original) {
+                    $data['duplicate_of'] = $original['extension'];
+                    $form = array('id' => 0, 'extension' => '') + $original;
+                }
             }
             $data['form'] = $form ? $form : array(
                 'id' => 0, 'extension' => '', 'assistant' => '', 'enabled' => 1,

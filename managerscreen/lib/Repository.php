@@ -95,6 +95,23 @@ class ManagerScreenRepository
     /** @return int The manager id */
     public function saveManager(array $m)
     {
+        return $this->transaction(function () use ($m) {
+            return $this->writeManager($m);
+        });
+    }
+
+    /** Saves several managers, all or none. */
+    public function saveManagers(array $managers)
+    {
+        $this->transaction(function () use ($managers) {
+            foreach ($managers as $m) {
+                $this->writeManager($m);
+            }
+        });
+    }
+
+    private function writeManager(array $m)
+    {
         $values = array(
             (string) $m['extension'],
             (string) $m['assistant'],
@@ -103,28 +120,26 @@ class ManagerScreenRepository
             empty($m['screen_external']) ? 0 : 1,
             (string) $m['mode'],
         );
-        return $this->transaction(function () use ($m, $values) {
-            if (!empty($m['id'])) {
-                $id = (int) $m['id'];
-                $values[] = $id;
-                $this->run('UPDATE managerscreen_managers SET extension = ?, assistant = ?, enabled = ?,
-                    screen_internal = ?, screen_external = ?, mode = ? WHERE id = ?', $values);
-            } else {
-                $this->run('INSERT INTO managerscreen_managers
-                    (extension, assistant, enabled, screen_internal, screen_external, mode)
-                    VALUES (?, ?, ?, ?, ?, ?)', $values);
-                $id = (int) $this->db->lastInsertId();
+        if (!empty($m['id'])) {
+            $id = (int) $m['id'];
+            $values[] = $id;
+            $this->run('UPDATE managerscreen_managers SET extension = ?, assistant = ?, enabled = ?,
+                screen_internal = ?, screen_external = ?, mode = ? WHERE id = ?', $values);
+        } else {
+            $this->run('INSERT INTO managerscreen_managers
+                (extension, assistant, enabled, screen_internal, screen_external, mode)
+                VALUES (?, ?, ?, ?, ?, ?)', $values);
+            $id = (int) $this->db->lastInsertId();
+        }
+        $this->run('DELETE FROM managerscreen_allowed WHERE manager_id = ?', array($id));
+        $lists = array('ext' => $m['allowed_extensions'], 'group' => $m['allowed_groups']);
+        foreach ($lists as $type => $list) {
+            foreach (array_unique(array_map('strval', $list)) as $value) {
+                $this->run('INSERT INTO managerscreen_allowed (manager_id, type, value) VALUES (?, ?, ?)',
+                    array($id, $type, $value));
             }
-            $this->run('DELETE FROM managerscreen_allowed WHERE manager_id = ?', array($id));
-            $lists = array('ext' => $m['allowed_extensions'], 'group' => $m['allowed_groups']);
-            foreach ($lists as $type => $list) {
-                foreach (array_unique(array_map('strval', $list)) as $value) {
-                    $this->run('INSERT INTO managerscreen_allowed (manager_id, type, value) VALUES (?, ?, ?)',
-                        array($id, $type, $value));
-                }
-            }
-            return $id;
-        });
+        }
+        return $id;
     }
 
     public function setMode($id, $mode)

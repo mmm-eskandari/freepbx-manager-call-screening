@@ -53,6 +53,10 @@
                 </td>
                 <td>
                     <a class="btn btn-default btn-sm" href="<?php echo ms_h(ms_url('edit', array('id' => $m['id']))); ?>">Edit</a>
+                    <?php if (count($managers) > 1) { ?>
+                        <a class="btn btn-default btn-sm" href="<?php echo ms_h(ms_url('copy', array('id' => $m['id']))); ?>">Copy rules</a>
+                    <?php } ?>
+                    <a class="btn btn-default btn-sm" href="<?php echo ms_h(ms_url('edit', array('duplicate' => $m['id']))); ?>">Duplicate</a>
                     <form method="post" action="<?php echo ms_h(ms_url('managers')); ?>" class="ms-inline"
                           onsubmit="return confirm('Remove screening for this manager?');">
                         <input type="hidden" name="ms_token" value="<?php echo ms_h($token); ?>">

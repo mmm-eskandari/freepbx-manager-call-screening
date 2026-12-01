@@ -2,8 +2,8 @@
 
 Screens calls to managers. Allowed callers are put through; everyone else goes to the assistant.
 
-**Status:** version 16.0.1.0. Tested locally with stand-ins for FreePBX and Asterisk.
-**Not yet tested on a real PBX.**
+**Status:** version 16.0.2.0. Tested locally with stand-ins for FreePBX and Asterisk.
+**Not yet tested with real calls.** Version 16.0.1.0 installed successfully on FreePBX 16.0.50 with PHP 7.4.16.
 
 ## Features
 
@@ -11,6 +11,8 @@ Screens calls to managers. Allowed callers are put through; everyone else goes t
 - Allowed extensions and reusable allowed groups
 - Separate internal and external screening
 - Quick modes: Normal, Block all (assistant only), Open (everyone)
+- Copy rules between managers (add or replace, with preview) and duplicate a manager
+- Built-in Help tab
 - Rule tester and call log (entries are kept for 180 days)
 - Import from `extensions_custom.conf`
 
@@ -34,6 +36,26 @@ fwconsole reload
 Open **Applications > Manager Call Screening**.
 FreePBX may warn that the module is unsigned. This is expected for a custom module.
 Installing it changes no call routing until you add a manager and click **Apply Config**.
+
+## Upgrade
+
+Copy the new `managerscreen.tar.gz` to `/tmp` on the PBX, then run as root:
+
+```bash
+tar -xzf /tmp/managerscreen.tar.gz -C /var/www/html/admin/modules/
+fwconsole chown
+fwconsole ma install managerscreen
+fwconsole reload
+fwconsole ma list | grep managerscreen   # shows the new version
+```
+
+Settings and the call log are kept.
+
+## Build the package
+
+```bash
+tar --mode='u=rwX,go=rX' -czf managerscreen.tar.gz managerscreen
+```
 
 ## Step 1: test with unused extensions
 
@@ -133,6 +155,14 @@ Check these on your PBX, along with the company directory, before relying on scr
   ```
 
 - The call log shows where each call was sent, not whether it was answered.
+
+## License
+
+GPLv3 or later. See [LICENSE](LICENSE).
+
+## Author
+
+Mohammad ([mmm-eskandari](https://github.com/mmm-eskandari))
 
 ## Development
 

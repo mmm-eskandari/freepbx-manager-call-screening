@@ -134,6 +134,88 @@ $rows = $repo->searchLog(array(), 50, 0);
 check('log: prune', 1, $rows['total']);
 check('log: long name cut on a character boundary', 300, strlen($rows['rows'][0]['caller_name']));
 
+// ---- Copy rules ----------------------------------------------------------------
+$repo->uninstall();
+$repo->install();
+foreach ($parsed['managers'] as $manager) {
+    $repo->saveManager($manager);
+}
+$byExt = function ($ext) use ($repo) {
+    return $repo->getManagerByExtension($ext);
+};
+$copy = function ($from, array $to, array $parts, $method) use ($repo, $byExt) {
+    $ids = array();
+    foreach ($to as $ext) {
+        $ids[] = $byExt($ext)['id'];
+    }
+    return ManagerScreenEngine::planCopy($byExt($from), $ids, $parts, $method, $repo->getManagers());
+};
+
+$p = $copy('600', array('601'), array('allowed_extensions'), 'replace');
+check('copy replace: no errors', array(), $p['errors']);
+// 601 is in the source list but is the target itself, so it is left out.
+check('copy replace: result', array('602', '610', '611'), $p['plans'][0]['manager']['allowed_extensions']);
+check('copy replace: removed', array('600', '620'), $p['plans'][0]['removed']['allowed_extensions']);
+check('copy replace: added', array('611'), $p['plans'][0]['added']['allowed_extensions']);
+check('copy replace: live', false, $p['plans'][0]['needs_apply']);
+check('copy preview changes nothing', array('600', '602', '610', '620'), $byExt('601')['allowed_extensions']);
+
+$p = $copy('600', array('601'), array('allowed_extensions'), 'add');
+check('copy add: result', array('600', '602', '610', '611', '620'), $p['plans'][0]['manager']['allowed_extensions']);
+check('copy add: removes nothing', array(), $p['plans'][0]['removed']['allowed_extensions']);
+$fingerprint = ManagerScreenEngine::planFingerprint($p['plans']);
+check('copy: same plan, same fingerprint', $fingerprint,
+    ManagerScreenEngine::planFingerprint($copy('600', array('601'), array('allowed_extensions'), 'add')['plans']));
+$repo->saveManagers(array($p['plans'][0]['manager']));
+check('copy: saved', array('600', '602', '610', '611', '620'), $byExt('601')['allowed_extensions']);
+$p = $copy('600', array('601'), array('allowed_extensions'), 'add');
+check('copy: second time changes nothing', false, $p['plans'][0]['changed']);
+check('copy: fingerprint follows the rules', false, $fingerprint === ManagerScreenEngine::planFingerprint($p['plans']));
+
+$groupId = $repo->saveGroup(0, 'Leads', array('640'));
+$record = $byExt('600');
+$record['allowed_groups'] = array($groupId);
+$record['mode'] = 'open';
+$repo->saveManager($record);
+$p = $copy('600', array('601', '602'), array('allowed_groups', 'screening', 'mode'), 'add');
+check('copy: two targets', 2, count($p['plans']));
+check('copy: group added', array($groupId), $p['plans'][0]['added']['allowed_groups']);
+check('copy: screening and mode',
+    array('screen_internal' => array(0, 1), 'mode' => array('normal', 'open')),
+    array_map(function ($v) { return array(is_numeric($v[0]) ? (int) $v[0] : $v[0], is_numeric($v[1]) ? (int) $v[1] : $v[1]); },
+        $p['plans'][1]['settings']));
+check('copy: unselected list untouched', array(), $p['plans'][0]['added']['allowed_extensions']);
+
+$record = $byExt('600');
+$record['assistant'] = '501';
+$repo->saveManager($record);
+$p = $copy('600', array('601'), array('assistant'), 'add');
+check('copy assistant: needs apply', true, $p['plans'][0]['needs_apply']);
+check('copy assistant: valid', array(), $p['errors']);
+$record['assistant'] = '601'; // not allowed in practice; planCopy must still refuse it
+$p = ManagerScreenEngine::planCopy($record, array($byExt('601')['id']), array('assistant'), 'add', $repo->getManagers());
+check('copy assistant: invalid refused', true, count($p['errors']) > 0);
+
+foreach (array(
+    'no target' => array(array(), array('mode'), 'add'),
+    'only itself' => array(array('600'), array('mode'), 'add'),
+    'nothing selected' => array(array('601'), array(), 'add'),
+    'unknown method' => array(array('601'), array('mode'), 'merge'),
+) as $name => $case) {
+    check("copy refused: $name", true, count($copy('600', $case[0], $case[1], $case[2])['errors']) > 0);
+}
+
+// saveManagers() is all or nothing.
+$one = $byExt('601');
+$one['mode'] = 'assistant_only';
+$two = $byExt('602');
+$two['extension'] = '600'; // duplicate, so the database rejects it
+try {
+    $repo->saveManagers(array($one, $two));
+} catch (Exception $e) {
+}
+check('saveManagers rolls back', 'normal', $byExt('601')['mode']);
+
 $repo->uninstall();
 echo "$passed passed, $failed failed\n";
 exit($failed ? 1 : 0);

@@ -1,4 +1,7 @@
 <h2><?php echo $form['id'] ? 'Edit Manager' : 'Add Manager'; ?></h2>
+<?php if (!empty($duplicate_of)) { ?>
+    <div class="alert alert-info">Settings copied from <?php echo ms_h($duplicate_of); ?>. Choose the new manager extension, check the settings, then click Save.</div>
+<?php } ?>
 <form method="post" action="<?php echo ms_h(ms_url('edit')); ?>">
     <input type="hidden" name="ms_token" value="<?php echo ms_h($token); ?>">
     <input type="hidden" name="ms_action" value="save_manager">
