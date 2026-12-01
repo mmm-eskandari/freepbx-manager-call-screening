@@ -176,7 +176,7 @@ GPLv3 or later. See [LICENSE](LICENSE).
 
 ## Author
 
-Mohammad Eskandari ([GitHub](https://github.com/mmm-eskandari))
+Mohammad Eskandari (https://github.com/mmm-eskandari)
 
 ## Development
 
