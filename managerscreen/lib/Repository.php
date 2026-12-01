@@ -59,6 +59,17 @@ class ManagerScreenRepository
                 destination VARCHAR(20) NOT NULL DEFAULT '',
                 reason VARCHAR(40) NOT NULL
             )",
+            "managerscreen_snapshots (
+                id $id,
+                created DATETIME NOT NULL,
+                reason VARCHAR(190) NOT NULL,
+                data MEDIUMTEXT NOT NULL
+            )",
+            "managerscreen_applied (
+                extension VARCHAR(20) NOT NULL PRIMARY KEY,
+                assistant VARCHAR(20) NOT NULL,
+                spliced INT NOT NULL
+            )",
         );
         foreach ($tables as $table) {
             $this->db->exec("CREATE TABLE IF NOT EXISTS $table$suffix");
@@ -67,7 +78,7 @@ class ManagerScreenRepository
 
     public function uninstall()
     {
-        foreach (array('managers', 'allowed', 'groups', 'group_members', 'log') as $name) {
+        foreach (array('managers', 'allowed', 'groups', 'group_members', 'log', 'snapshots', 'applied') as $name) {
             $this->db->exec("DROP TABLE IF EXISTS managerscreen_$name");
         }
     }
@@ -254,6 +265,57 @@ class ManagerScreenRepository
                 $this->writeManager($manager);
             }
         });
+    }
+
+    // ---- Restore points ----------------------------------------------------
+
+    public function addSnapshot($reason, $data, $keep)
+    {
+        preg_match('/^.{0,190}/us', (string) $reason, $m);
+        $this->run('INSERT INTO managerscreen_snapshots (created, reason, data) VALUES (?, ?, ?)',
+            array(date('Y-m-d H:i:s'), isset($m[0]) ? $m[0] : '', $data));
+        $rows = $this->all('SELECT id FROM managerscreen_snapshots ORDER BY id DESC LIMIT 1 OFFSET ' . (int) $keep);
+        if ($rows) {
+            $this->run('DELETE FROM managerscreen_snapshots WHERE id <= ?', array((int) $rows[0]['id']));
+        }
+    }
+
+    /** Newest first, without the data. */
+    public function getSnapshots()
+    {
+        return $this->all('SELECT id, created, reason FROM managerscreen_snapshots ORDER BY id DESC');
+    }
+
+    /** @return string The backup JSON, or '' when there is no such restore point */
+    public function getSnapshotData($id)
+    {
+        $rows = $this->all('SELECT data FROM managerscreen_snapshots WHERE id = ?', array((int) $id));
+        return $rows ? (string) $rows[0]['data'] : '';
+    }
+
+    // ---- Applied state -----------------------------------------------------
+
+    /** @param array $applied extension => array(assistant, spliced) */
+    public function saveApplied(array $applied)
+    {
+        $this->transaction(function () use ($applied) {
+            $this->run('DELETE FROM managerscreen_applied');
+            foreach ($applied as $extension => $row) {
+                $this->run('INSERT INTO managerscreen_applied (extension, assistant, spliced) VALUES (?, ?, ?)',
+                    array((string) $extension, (string) $row['assistant'], empty($row['spliced']) ? 0 : 1));
+            }
+        });
+    }
+
+    public function getApplied()
+    {
+        $applied = array();
+        foreach ($this->all('SELECT extension, assistant, spliced FROM managerscreen_applied') as $row) {
+            $applied[(string) $row['extension']] = array(
+                'assistant' => (string) $row['assistant'], 'spliced' => (int) $row['spliced'],
+            );
+        }
+        return $applied;
     }
 
     // ---- Call log ----------------------------------------------------------

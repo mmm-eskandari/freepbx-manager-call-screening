@@ -18,6 +18,15 @@
     <button type="submit" class="btn btn-default">Filter</button>
 </form>
 
+<form method="post" action="<?php echo ms_h(ms_url('log')); ?>">
+    <input type="hidden" name="ms_token" value="<?php echo ms_h($token); ?>">
+    <?php foreach ($filters as $key => $value) { ?>
+        <input type="hidden" name="<?php echo ms_h($key); ?>" value="<?php echo ms_h($value); ?>">
+    <?php } ?>
+    <button type="submit" class="btn btn-default" name="ms_action" value="export_log"<?php echo $total ? '' : ' disabled'; ?>>Export to CSV</button>
+    <span class="help-block ms-inline">Exports the entries matching the filter above (click Filter first), up to <?php echo number_format(ManagerScreenLogCsv::MAX_ROWS); ?>.</span>
+</form>
+
 <p><?php echo (int) $total; ?> entries. Entries older than <?php echo (int) $log_days; ?> days are deleted.</p>
 <table class="table table-striped table-condensed">
     <thead>

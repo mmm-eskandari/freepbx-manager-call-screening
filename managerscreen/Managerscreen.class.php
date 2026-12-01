@@ -8,11 +8,13 @@ require_once __DIR__ . '/lib/Engine.php';
 require_once __DIR__ . '/lib/Repository.php';
 require_once __DIR__ . '/lib/Importer.php';
 require_once __DIR__ . '/lib/Backup.php';
+require_once __DIR__ . '/lib/LogCsv.php';
 
 class Managerscreen extends \FreePBX_Helpers implements \BMO
 {
     const LOG_DAYS = 180;
     const PAGE_SIZE = 50;
+    const KEEP_SNAPSHOTS = 10;
 
     private $FreePBX;
     private $repository;
@@ -60,8 +62,10 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
         $this->repository->pruneLog(self::LOG_DAYS);
         $managers = $this->repository->getManagers();
         if (!$managers) {
+            $this->repository->saveApplied(array());
             return;
         }
+        $applied = array();
 
         // ARG1 = manager, ARG2 = entry context, ARG3 = assistant (fail-safe only)
         $c = 'sub-managerscreen';
@@ -86,14 +90,18 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
             if (!ctype_digit((string) $number) || !ctype_digit((string) $manager['assistant'])) {
                 continue;
             }
+            $spliced = false;
             foreach (array('ext-local', 'ext-findmefollow') as $context) {
                 if (isset($ext->_exts[$context][' ' . $number . ' '])) {
                     $ext->splice($context, $number, 0, new \ext_gosub(
                         '1', 's', $c, $number . ',${CONTEXT},' . $manager['assistant']
                     ));
+                    $spliced = true;
                 }
             }
+            $applied[$number] = array('assistant' => $manager['assistant'], 'spliced' => $spliced);
         }
+        $this->repository->saveApplied($applied);
     }
 
     // ---- Web interface -----------------------------------------------------
@@ -120,6 +128,9 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
                 }
                 $this->redirect('managers');
                 break;
+            case 'export_log':
+                $this->handleExportLog();
+                break;
             case 'copy_apply':
                 $this->handleCopy();
                 break;
@@ -130,17 +141,26 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
                 $this->handleRestore();
                 break;
             case 'delete_manager':
-                $this->repository->deleteManager($this->post('id'));
-                needreload();
-                $this->flash('success', 'Manager removed. Screening has stopped. Click Apply Config to finish.');
+                $manager = $this->repository->getManager($this->post('id'));
+                if ($manager) {
+                    $this->createSnapshot('Before deleting manager ' . $manager['extension']);
+                    $this->repository->deleteManager($manager['id']);
+                    needreload();
+                    $this->flash('success', 'Manager removed. Screening has stopped. Click Apply Config to finish.');
+                }
                 $this->redirect('managers');
                 break;
             case 'save_group':
                 $this->handleSaveGroup();
                 break;
             case 'delete_group':
-                $this->repository->deleteGroup($this->post('id'));
-                $this->flash('success', 'Group deleted. The change is active now.');
+                $groups = $this->repository->getGroups();
+                $id = (int) $this->post('id');
+                if (isset($groups[$id])) {
+                    $this->createSnapshot('Before deleting group ' . $groups[$id]['name']);
+                    $this->repository->deleteGroup($id);
+                    $this->flash('success', 'Group deleted. The change is active now.');
+                }
                 $this->redirect('groups');
                 break;
             case 'import_apply':
@@ -176,9 +196,12 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
         $before = $data['id'] ? $this->repository->getManager($data['id']) : null;
         $this->repository->saveManager($data);
         // Only these two values are written into the dialplan.
-        if (!$before || $before['extension'] !== $data['extension'] || $before['assistant'] !== $data['assistant']) {
+        if (!$before || $before['extension'] !== $data['extension']) {
             needreload();
-            $this->flash('warning', 'Saved. Click Apply Config to activate this change.');
+            $this->flash('warning', 'Saved. Click Apply Config to start screening this manager.');
+        } elseif ($before['assistant'] !== $data['assistant']) {
+            needreload();
+            $this->flash('warning', 'Saved and used for calls now. Click Apply Config to update the fail-safe rule too.');
         } else {
             $this->flash('success', 'Saved. The change is active now.');
         }
@@ -228,11 +251,12 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
             $this->flash('success', 'Nothing to change.');
             $this->redirect('managers');
         }
+        $this->createSnapshot('Before copying rules from ' . $copy['source']['extension']);
         $this->repository->saveManagers($managers);
         $message = 'Rules copied to ' . implode(', ', array_column($managers, 'extension')) . '. ';
         if ($apply) {
             needreload();
-            $this->flash('warning', $message . 'Click Apply Config to activate the assistant change.');
+            $this->flash('warning', $message . 'The change is active now. Click Apply Config to update the fail-safe rule too.');
         } else {
             $this->flash('success', $message . 'The change is active now.');
         }
@@ -241,28 +265,50 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
 
     private function handleExport()
     {
-        $json = \ManagerScreenBackup::export(
-            $this->repository->getManagers(), $this->repository->getGroups(), $this->version(), date('c')
-        );
+        $this->download($this->exportSettings(), 'application/json',
+            'managerscreen-backup-' . date('Y-m-d-His') . '.json');
+    }
+
+    private function handleExportLog()
+    {
+        $result = $this->repository->searchLog($this->logFilters($_POST), \ManagerScreenLogCsv::MAX_ROWS, 0);
+        $this->download(\ManagerScreenLogCsv::build($result['rows']), 'text/csv',
+            'managerscreen-calls-' . date('Y-m-d-His') . '.csv');
+    }
+
+    private function download($content, $type, $filename)
+    {
         // Send only the file, without any page output FreePBX has buffered.
         while (ob_get_level() > 0) {
             ob_end_clean();
         }
-        header('Content-Type: application/json; charset=utf-8');
-        header('Content-Disposition: attachment; filename="managerscreen-backup-' . date('Y-m-d-His') . '.json"');
-        header('Content-Length: ' . strlen($json));
+        header("Content-Type: $type; charset=utf-8");
+        header("Content-Disposition: attachment; filename=\"$filename\"");
+        header('Content-Length: ' . strlen($content));
         header('Cache-Control: no-store');
-        echo $json;
+        echo $content;
         exit;
     }
 
-    /** The backup being restored: an uploaded file, or the copy carried over from the preview. */
+    private function logFilters(array $request)
+    {
+        $filters = array();
+        foreach (array('manager', 'caller', 'action', 'from', 'to') as $key) {
+            $filters[$key] = isset($request[$key]) && is_scalar($request[$key]) ? (string) $request[$key] : '';
+        }
+        return $filters;
+    }
+
+    /** The backup being restored: an upload, a restore point, or the copy carried over from the preview. */
     private function backupText()
     {
         if (isset($_FILES['backup_file']['tmp_name']) && is_uploaded_file($_FILES['backup_file']['tmp_name'])) {
             return (string) file_get_contents(
                 $_FILES['backup_file']['tmp_name'], false, null, 0, \ManagerScreenBackup::MAX_BYTES + 1
             );
+        }
+        if ($this->post('snapshot') !== '') {
+            return $this->repository->getSnapshotData($this->post('snapshot'));
         }
         return (string) base64_decode($this->post('backup'), true);
     }
@@ -288,14 +334,30 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
             $this->flash('danger', 'Nothing was restored. The settings changed after the preview. Preview again.');
             $this->redirect('backup');
         }
-        $this->repository->replaceSettings($plan['data']);
+        if ($plan['diff']['changed']) {
+            $this->createSnapshot('Before restoring a backup');
+            $this->repository->replaceSettings($plan['data']);
+        }
         if ($plan['diff']['needs_apply']) {
             needreload();
-            $this->flash('warning', 'Settings restored. Click Apply Config to activate manager and assistant changes.');
+            $this->flash('warning', 'Settings restored. Click Apply Config to finish manager and assistant changes.');
         } else {
             $this->flash('success', 'Settings restored. They are active now.');
         }
         $this->redirect('managers');
+    }
+
+    /** Save the current settings. If this fails, the change that follows does not happen. */
+    private function createSnapshot($reason)
+    {
+        $this->repository->addSnapshot($reason, $this->exportSettings(), self::KEEP_SNAPSHOTS);
+    }
+
+    private function exportSettings()
+    {
+        return \ManagerScreenBackup::export(
+            $this->repository->getManagers(), $this->repository->getGroups(), $this->version(), date('c')
+        );
     }
 
     private function version()
@@ -334,6 +396,9 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
                 $skipped[] = $manager['extension'] . ': ' . implode(' ', $errors);
                 continue;
             }
+            if (!$imported) {
+                $this->createSnapshot('Before importing old rules');
+            }
             $this->repository->saveManager($manager);
             $imported[] = $manager['extension'];
         }
@@ -352,8 +417,13 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
 
     public function showPage()
     {
-        $views = array('managers', 'edit', 'copy', 'groups', 'group_edit', 'tester', 'log', 'import', 'backup', 'help');
+        $views = array('managers', 'edit', 'copy', 'groups', 'group_edit', 'tester', 'log', 'backup', 'help');
         $view = isset($_GET['view']) && in_array($_GET['view'], $views, true) ? $_GET['view'] : 'managers';
+        // Import is now part of the Backup & Import tab; keep old links working.
+        $importLink = isset($_GET['view']) && $_GET['view'] === 'import';
+        if ($importLink) {
+            $view = 'backup';
+        }
 
         $data = array(
             'view' => $view,
@@ -366,6 +436,10 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
         );
         unset($_SESSION['managerscreen_flash']);
 
+        if ($view === 'managers') {
+            $data['apply'] = \ManagerScreenEngine::applyStatus($data['managers'], $this->repository->getApplied());
+        }
+
         if ($view === 'copy') {
             $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
             $isPreview = $this->post('ms_action') === 'copy_preview';
@@ -377,6 +451,12 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
             $data['copy'] = $copy;
         } elseif ($view === 'backup') {
             $data['restore'] = $this->post('ms_action') === 'restore_preview' ? $this->buildRestorePlan() : null;
+            $data['snapshots'] = $this->repository->getSnapshots();
+            $data['keep'] = self::KEEP_SNAPSHOTS;
+            $isPreview = $this->post('ms_action') === 'import_preview';
+            $data['config'] = $isPreview ? $this->post('config') : '';
+            $data['preview'] = $isPreview ? \ManagerScreenImporter::parse($data['config']) : null;
+            $data['import_open'] = $isPreview || $importLink;
         } elseif ($view === 'help') {
             $data['version'] = $this->version();
             $data['log_days'] = self::LOG_DAYS;
@@ -408,10 +488,7 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
             $data += $this->runTest();
         } elseif ($view === 'log') {
             $this->repository->pruneLog(self::LOG_DAYS);
-            $filters = array();
-            foreach (array('manager', 'caller', 'action', 'from', 'to') as $key) {
-                $filters[$key] = $this->get($key);
-            }
+            $filters = $this->logFilters($_GET);
             $number = max(1, (int) $this->get('p'));
             $result = $this->repository->searchLog($filters, self::PAGE_SIZE, ($number - 1) * self::PAGE_SIZE);
             $data['filters'] = $filters;
@@ -420,10 +497,6 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
             $data['total'] = $result['total'];
             $data['rows'] = $result['rows'];
             $data['log_days'] = self::LOG_DAYS;
-        } elseif ($view === 'import') {
-            $isPreview = $this->post('ms_action') === 'import_preview';
-            $data['config'] = $isPreview ? $this->post('config') : '';
-            $data['preview'] = $isPreview ? \ManagerScreenImporter::parse($data['config']) : null;
         }
 
         return load_view(__DIR__ . '/views/main.php', $data);

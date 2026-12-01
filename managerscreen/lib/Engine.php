@@ -317,6 +317,41 @@ class ManagerScreenEngine
         return hash('sha256', json_encode($plans));
     }
 
+    const PENDING_NEW = 'new';
+    const PENDING_ASSISTANT = 'assistant';
+    const NOT_IN_DIALPLAN = 'missing';
+
+    /**
+     * Compare the saved managers with what the last Apply Config put in the dialplan.
+     *
+     * @param array $managers Saved manager records
+     * @param array $applied  extension => array(assistant, spliced)
+     * @return array status (extension => PENDING_* or NOT_IN_DIALPLAN; up to date ones are left out),
+     *               removed (extensions deleted since the last Apply Config)
+     */
+    public static function applyStatus(array $managers, array $applied)
+    {
+        $status = array();
+        foreach ($managers as $manager) {
+            $ext = (string) $manager['extension'];
+            if (!isset($applied[$ext])) {
+                $status[$ext] = self::PENDING_NEW;
+            } elseif (empty($applied[$ext]['spliced'])) {
+                $status[$ext] = self::NOT_IN_DIALPLAN;
+            } elseif ((string) $applied[$ext]['assistant'] !== (string) $manager['assistant']) {
+                $status[$ext] = self::PENDING_ASSISTANT;
+            }
+            unset($applied[$ext]);
+        }
+        $removed = array();
+        foreach ($applied as $ext => $row) {
+            if (!empty($row['spliced'])) {
+                $removed[] = (string) $ext;
+            }
+        }
+        return array('status' => $status, 'removed' => $removed);
+    }
+
     private static function result($action, $destination, $reason)
     {
         return array('action' => $action, 'destination' => $destination, 'reason' => $reason);

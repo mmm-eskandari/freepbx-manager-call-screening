@@ -9,6 +9,7 @@ require "$root/managerscreen/lib/Engine.php";
 require "$root/managerscreen/lib/Repository.php";
 require "$root/managerscreen/lib/Importer.php";
 require "$root/managerscreen/lib/Backup.php";
+require "$root/managerscreen/lib/LogCsv.php";
 
 $passed = 0;
 $failed = 0;
@@ -290,6 +291,73 @@ foreach ($bad as $name => $text) {
     $r = ManagerScreenBackup::parse($text);
     check("backup refused: $name", true, $r['data'] === null && count($r['errors']) > 0);
 }
+
+// ---- Restore points ------------------------------------------------------------
+$repo->uninstall();
+$repo->install();
+foreach ($parsed['managers'] as $manager) {
+    $repo->saveManager($manager);
+}
+$repo->saveGroup(0, 'Short numbers', array('7')); // the forms allow any digits here
+$before = $snapshot();
+$repo->addSnapshot('Before deleting manager 600',
+    ManagerScreenBackup::export($repo->getManagers(), $repo->getGroups(), 'x', 'y'), 10);
+$repo->deleteManager($byExt('600')['id']);
+$point = $repo->getSnapshots();
+$read = ManagerScreenBackup::parse($repo->getSnapshotData($point[0]['id']));
+check('restore point: readable', array(), $read['errors']);
+$repo->replaceSettings($read['data']);
+check('restore point: undoes a delete', $before, $snapshot());
+for ($i = 1; $i <= 14; $i++) {
+    $repo->addSnapshot("point $i", '{}', 10);
+}
+$point = $repo->getSnapshots();
+check('restore points: only 10 kept', 10, count($point));
+check('restore points: newest first', array('point 14', 'point 5'), array($point[0]['reason'], $point[9]['reason']));
+check('restore points: unknown id', '', $repo->getSnapshotData(99999));
+
+// ---- Apply Config status -------------------------------------------------------
+$saved = array(
+    array('extension' => '600', 'assistant' => '500'),
+    array('extension' => '601', 'assistant' => '501'),
+    array('extension' => '602', 'assistant' => '500'),
+    array('extension' => '603', 'assistant' => '500'),
+);
+$repo->saveApplied(array(
+    '600' => array('assistant' => '500', 'spliced' => true),
+    '601' => array('assistant' => '500', 'spliced' => true),
+    '602' => array('assistant' => '500', 'spliced' => false),
+    '604' => array('assistant' => '500', 'spliced' => true),
+));
+$state = ManagerScreenEngine::applyStatus($saved, $repo->getApplied());
+check('apply status', array('601' => 'assistant', '602' => 'missing', '603' => 'new'), $state['status']);
+check('apply status: removed', array('604'), $state['removed']);
+$repo->saveApplied(array());
+check('apply status: cleared', array(), $repo->getApplied());
+
+// ---- CSV export ----------------------------------------------------------------
+$row = array('created' => '2026-01-01 10:00:00', 'manager' => '600', 'caller' => '+97250', 'caller_id' => '630',
+    'caller_name' => '=HYPERLINK("x"),"quoted" \\', 'source' => 'external', 'mode' => 'normal',
+    'action' => 'REDIRECT', 'destination' => '500', 'reason' => 'external_screened', 'uniqueid' => '1.1');
+$csv = ManagerScreenLogCsv::build(array($row, $row));
+check('csv: byte order mark', "\xEF\xBB\xBF", substr($csv, 0, 3));
+$lines = fopen('php://temp', 'r+');
+fwrite($lines, substr($csv, 3));
+rewind($lines);
+$cells = array();
+while (($line = fgetcsv($lines, 0, ',', '"', '')) !== false) {
+    $cells[] = $line;
+}
+check('csv: header and rows', 3, count($cells));
+check('csv: columns line up', count($cells[0]), count($cells[2]));
+check('csv: formula shown as text', "'=HYPERLINK(\"x\"),\"quoted\" \\", $cells[1][4]);
+check('csv: leading plus shown as text', "'+97250", $cells[1][2]);
+check('csv: readable values', array('External', 'Normal', 'Redirected', 'External callers are screened'),
+    array($cells[1][5], $cells[1][6], $cells[1][7], $cells[1][9]));
+foreach (array('=1', '+1', '-1', '@a', "\t=1") as $value) {
+    check('csv: unsafe start ' . json_encode($value), "'" . $value, ManagerScreenLogCsv::safeCell($value));
+}
+check('csv: plain value unchanged', '600', ManagerScreenLogCsv::safeCell('600'));
 
 $repo->uninstall();
 echo "$passed passed, $failed failed\n";

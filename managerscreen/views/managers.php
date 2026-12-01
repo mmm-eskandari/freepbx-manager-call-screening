@@ -2,8 +2,15 @@
     <a class="btn btn-primary" href="<?php echo ms_h(ms_url('edit')); ?>">+ Add Manager</a>
 </p>
 
+<?php if ($apply['removed']) { ?>
+    <div class="alert alert-info">
+        Removed since the last Apply Config: <?php echo ms_h(implode(', ', $apply['removed'])); ?>.
+        Screening has stopped. Click Apply Config to finish.
+    </div>
+<?php } ?>
+
 <?php if (!$managers) { ?>
-    <p>No protected managers yet. Add one, or use the <a href="<?php echo ms_h(ms_url('import')); ?>">Import</a> tab.</p>
+    <p>No protected managers yet. Add one, or import old rules on the <a href="<?php echo ms_h(ms_url('import')); ?>">Backup &amp; Import</a> tab.</p>
 <?php } else { ?>
     <table class="table table-striped">
         <thead>
@@ -30,6 +37,14 @@
                 <td>
                     <?php echo ms_h(ms_label($m['extension'], $users)); ?>
                     <?php if (!$m['enabled']) { ?><span class="label label-default">Disabled</span><?php } ?>
+                    <?php $pending = isset($apply['status'][$m['extension']]) ? $apply['status'][$m['extension']] : ''; ?>
+                    <?php if ($pending === ManagerScreenEngine::PENDING_NEW) { ?>
+                        <div><span class="label label-warning">Waiting for Apply Config</span> Calls are not screened yet.</div>
+                    <?php } elseif ($pending === ManagerScreenEngine::PENDING_ASSISTANT) { ?>
+                        <div><span class="label label-info">Apply Config needed</span> Only the fail-safe still uses the old assistant.</div>
+                    <?php } elseif ($pending === ManagerScreenEngine::NOT_IN_DIALPLAN) { ?>
+                        <div><span class="label label-danger">Not screened</span> The last Apply Config did not find this extension in the dialplan.</div>
+                    <?php } ?>
                     <?php if (!isset($users[$m['extension']])) { ?><span class="label label-danger">Extension not found</span><?php } ?>
                 </td>
                 <td>

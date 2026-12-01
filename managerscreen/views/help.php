@@ -43,23 +43,28 @@
     <li><strong>Allowed Groups:</strong> use a group for callers that several managers share. Changing the group updates all of them.</li>
     <li><strong>Copy rules:</strong> copies one manager's rules to other managers, once. <em>Add to existing</em> keeps their allowed callers. <em>Replace</em> removes callers that the source does not have. Check the preview before you apply.</li>
     <li><strong>Duplicate:</strong> creates a new manager that starts with another manager's settings.</li>
-    <li><strong>Import:</strong> reads supported hand-written rules from extensions_custom.conf.</li>
+    <li><strong>Import:</strong> on the Backup &amp; Import tab, adds managers from supported hand-written rules in extensions_custom.conf.</li>
 </ul>
 
 <h3>5. When do changes take effect?</h3>
 <table class="table table-bordered">
     <tbody>
         <tr><th>Mode, allowed callers, groups, screening settings, enable or disable</th><td>Immediately</td></tr>
-        <tr><th>New manager, or a different manager or assistant extension</th><td>After <strong>Apply Config</strong></td></tr>
+        <tr><th>New manager, or a different manager extension</th><td>After <strong>Apply Config</strong></td></tr>
+        <tr><th>Different assistant</th><td>Immediately for normal calls. Click <strong>Apply Config</strong> to update the fail-safe rule.</td></tr>
         <tr><th>Deleting a manager</th><td>Screening stops immediately. Click <strong>Apply Config</strong> to finish.</td></tr>
     </tbody>
 </table>
 
-<h3>6. Backup and restore</h3>
+<p>The Managers tab marks managers that are waiting for Apply Config.</p>
+
+<h3>6. Backup, restore and import</h3>
 <ul>
-    <li>On the <a href="<?php echo ms_h(ms_url('backup')); ?>">Backup</a> tab, <strong>Download backup</strong> saves all managers and groups to a file.</li>
+    <li>On the <a href="<?php echo ms_h(ms_url('backup')); ?>">Backup &amp; Import</a> tab, <strong>Download backup</strong> saves all managers and groups to a file.</li>
     <li>Restore <strong>replaces all</strong> managers and groups with the file's contents. Check the preview first.</li>
     <li>The call log is not in the file, and restoring does not change it.</li>
+    <li><strong>Restore points</strong> are saved automatically before a restore, delete, copy or import. The newest 10 are kept. To undo, preview one and restore it. This also undoes any later changes.</li>
+    <li>Restore points are stored on this server and deleted on uninstall, so they do not replace a downloaded backup.</li>
     <li>FreePBX Backup &amp; Restore does not include these settings, so download a backup after important changes and before upgrading or uninstalling.</li>
     <li>The file lists your extensions and call rules. Store it privately.</li>
 </ul>
@@ -83,11 +88,11 @@
         <tr><td>The log says Allowed, but the manager did not answer</td><td>The log shows where the call was sent, not whether it was answered. Use CDR Reports.</td></tr>
     </tbody>
 </table>
-<p>Call log entries are deleted after <?php echo (int) $log_days; ?> days.</p>
+<p>Call log entries are deleted after <?php echo (int) $log_days; ?> days. <strong>Export to CSV</strong> on the Call Log tab saves the filtered entries for Excel. A value that could run as a formula starts with an apostrophe.</p>
 
 <h3>9. About</h3>
 <p>
     Manager Call Screening, version <?php echo ms_h($version); ?><br>
-    By Mohammad (mmm-eskandari) &middot;
+    By Mohammad Eskandari &middot;
     <a href="https://github.com/mmm-eskandari" target="_blank" rel="noopener noreferrer">github.com/mmm-eskandari</a>
 </p>

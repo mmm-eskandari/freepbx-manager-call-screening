@@ -88,7 +88,7 @@ $yesNo = function ($value) {
             foreach ($plan['settings'] as $field => $values) {
                 if ($field === 'assistant') {
                     $lines[] = 'Assistant: ' . ms_label($values[0], $users) . ' to ' . ms_label($values[1], $users)
-                        . ' (needs Apply Config)';
+                        . ' (Apply Config updates the fail-safe rule)';
                 } elseif ($field === 'mode') {
                     $lines[] = 'Mode: ' . $modes[$values[0]] . ' to ' . $modes[$values[1]];
                 } else {

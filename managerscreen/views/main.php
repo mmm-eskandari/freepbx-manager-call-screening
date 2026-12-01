@@ -42,8 +42,7 @@ $tabs = array(
     'groups' => 'Allowed Groups',
     'tester' => 'Rule Tester',
     'log' => 'Call Log',
-    'import' => 'Import',
-    'backup' => 'Backup',
+    'backup' => 'Backup &amp; Import',
     'help' => 'Help',
 );
 $parents = array('edit' => 'managers', 'copy' => 'managers', 'group_edit' => 'groups');
@@ -77,7 +76,7 @@ $activeTab = isset($parents[$view]) ? $parents[$view] : $view;
     <ul class="nav nav-tabs">
         <?php foreach ($tabs as $key => $label) { ?>
             <li class="<?php echo $key === $activeTab ? 'active' : ''; ?>">
-                <a href="<?php echo ms_h(ms_url($key)); ?>"><?php echo ms_h($label); ?></a>
+                <a href="<?php echo ms_h(ms_url($key)); ?>"><?php echo $label; /* fixed text above */ ?></a>
             </li>
         <?php } ?>
     </ul>

@@ -235,8 +235,9 @@ class ManagerScreenBackup
         if (!is_array($list)) {
             return false;
         }
+        // These are only compared with caller numbers, never written into the dialplan.
         foreach ($list as $value) {
-            if (!self::isExtension($value)) {
+            if (!is_string($value) || !preg_match('/^\d{1,20}\z/', $value)) {
                 return false;
             }
         }

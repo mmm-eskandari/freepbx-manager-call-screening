@@ -2,7 +2,7 @@
 
 Screens calls to managers. Allowed callers are put through; everyone else goes to the assistant.
 
-**Status:** version 16.0.2.0. Tested locally with stand-ins for FreePBX and Asterisk.
+**Status:** version 16.0.3.0. Tested locally with stand-ins for FreePBX and Asterisk.
 **Not yet tested with real calls.** Version 16.0.1.0 installed successfully on FreePBX 16.0.50 with PHP 7.4.16.
 
 ## Features
@@ -13,6 +13,9 @@ Screens calls to managers. Allowed callers are put through; everyone else goes t
 - Quick modes: Normal, Block all (assistant only), Open (everyone)
 - Copy rules between managers (add or replace, with preview) and duplicate a manager
 - Download a backup of all settings, and restore it with a preview
+- Automatic restore points before a restore, delete, copy or import
+- Labels for managers that are waiting for Apply Config
+- Call log export to CSV
 - Built-in Help tab
 - Rule tester and call log (entries are kept for 180 days)
 - Import from `extensions_custom.conf`
@@ -54,8 +57,11 @@ Settings and the call log are kept.
 
 ## Backup and restore
 
-On the **Backup** tab, **Download backup** saves managers and groups as a JSON file. Restore replaces all of them,
+On the **Backup & Import** tab, **Download backup** saves managers and groups as a JSON file. Restore replaces all of them,
 after a preview. Download a backup before upgrading or uninstalling, and keep the file private.
+
+The module also saves a restore point before a restore, delete, copy or import, and keeps the newest 10.
+They are stored in the database and deleted on uninstall.
 
 ## Build the package
 
@@ -96,7 +102,7 @@ If a call is not screened or not logged, watch it live with `asterisk -rvvv` and
 
 Do this outside busy hours.
 
-1. On the **Import** tab, paste your current rules, click **Preview**, check the table, then click **Import**.
+1. On the **Backup & Import** tab, open **Import old rules**, paste your current rules, click **Preview**, check the table, then click **Import**.
 2. Remove your test manager.
 3. In `extensions_custom.conf`, comment out (start each line with `;`) the old screening rules for each imported manager,
    in `[from-internal-custom]` and any `[ivr-N-custom]` contexts. Keep any unrelated rules.
@@ -120,7 +126,8 @@ If you edited `extensions_custom.conf` for other reasons after installing, resto
 | Change | Takes effect |
 |--------|--------------|
 | Mode, allowed callers, groups, internal/external setting, enable/disable | Immediately |
-| New manager, or a different manager or assistant extension | After Apply Config |
+| New manager, or a different manager extension | After Apply Config |
+| Different assistant | Immediately for normal calls; Apply Config updates the fail-safe rule |
 | Deleting a manager | Screening stops immediately; Apply Config cleans up |
 
 ## How routing works
@@ -153,7 +160,7 @@ Check these on your PBX, along with the company directory, before relying on scr
 ## Limits of this version
 
 - Only FreePBX administrators can use the page.
-- The module's settings are not included in FreePBX Backup & Restore. Use the **Backup** tab to download them.
+- The module's settings are not included in FreePBX Backup & Restore. Use the **Backup & Import** tab to download them.
   The file does not include the call log. To back up the database tables, including the log:
 
   ```bash
