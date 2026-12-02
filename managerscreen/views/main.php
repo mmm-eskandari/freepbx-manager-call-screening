@@ -42,6 +42,7 @@ $tabs = array(
     'groups' => 'Allowed Groups',
     'tester' => 'Rule Tester',
     'log' => 'Call Log',
+    'audit' => 'Activity Log',
     'backup' => 'Backup &amp; Import',
     'help' => 'Help',
 );

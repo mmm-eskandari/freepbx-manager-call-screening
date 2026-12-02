@@ -1,4 +1,24 @@
 <?php
+if ($choose_source) { ?>
+    <h2>Copy rules</h2>
+    <?php if (count($managers) < 2) { ?>
+        <p>You need at least two managers to copy rules. <a href="<?php echo ms_h(ms_url('managers')); ?>">Back to Managers</a></p>
+    <?php } else { ?>
+        <p>Choose the manager whose rules you want to copy. You choose the targets and see a preview in the next step.</p>
+        <form method="get" action="config.php" class="form-inline">
+            <input type="hidden" name="display" value="managerscreen">
+            <input type="hidden" name="view" value="copy">
+            <label for="ms-copy-source">Copy from</label>
+            <select class="form-control" id="ms-copy-source" name="id">
+                <?php foreach ($managers as $m) { ?>
+                    <option value="<?php echo (int) $m['id']; ?>"><?php echo ms_h(ms_label($m['extension'], $users)); ?></option>
+                <?php } ?>
+            </select>
+            <button type="submit" class="btn btn-primary">Next</button>
+            <a class="btn btn-default" href="<?php echo ms_h(ms_url('managers')); ?>">Cancel</a>
+        </form>
+    <?php } ?>
+<?php return; }
 if (!$source) { ?>
     <p>That manager no longer exists. <a href="<?php echo ms_h(ms_url('managers')); ?>">Back to Managers</a></p>
 <?php return; }
@@ -9,6 +29,7 @@ $yesNo = function ($value) {
 };
 ?>
 <h2>Copy rules from <?php echo ms_h(ms_label($source['extension'], $users)); ?></h2>
+<p><a href="<?php echo ms_h(ms_url('copy')); ?>">Choose a different manager to copy from</a></p>
 <p>This copies once. Later changes are not kept in sync; use Allowed Groups for callers that should stay the same.</p>
 
 <form method="post" action="<?php echo ms_h(ms_url('copy', array('id' => $source['id']))); ?>">

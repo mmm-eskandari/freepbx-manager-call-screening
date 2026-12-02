@@ -10,6 +10,7 @@ require "$root/managerscreen/lib/Repository.php";
 require "$root/managerscreen/lib/Importer.php";
 require "$root/managerscreen/lib/Backup.php";
 require "$root/managerscreen/lib/LogCsv.php";
+require "$root/managerscreen/lib/Audit.php";
 
 $passed = 0;
 $failed = 0;
@@ -358,6 +359,42 @@ foreach (array('=1', '+1', '-1', '@a', "\t=1") as $value) {
     check('csv: unsafe start ' . json_encode($value), "'" . $value, ManagerScreenLogCsv::safeCell($value));
 }
 check('csv: plain value unchanged', '600', ManagerScreenLogCsv::safeCell('600'));
+
+// ---- Activity log ---------------------------------------------------------------
+$db->exec('DELETE FROM managerscreen_audit');
+$repo->addAudit(array('username' => 'admin', 'ip' => '10.0.0.5', 'event' => 'manager_added', 'subject' => '600', 'details' => 'Added.'));
+$repo->addAudit(array('username' => 'bob', 'ip' => '', 'event' => 'group_deleted', 'subject' => '=HYPERLINK("x")', 'details' => "bad\x01 text \u{20AC}"));
+$repo->addAudit(array('event' => 'applied', 'details' => str_repeat('x', 5000)));
+check('audit: count', 3, $repo->searchAudit(array(), 50, 0)['total']);
+check('audit: newest first', 'applied', $repo->searchAudit(array(), 50, 0)['rows'][0]['event']);
+check('audit: details capped', 4000, strlen($repo->searchAudit(array('event' => 'applied'), 50, 0)['rows'][0]['details']));
+check('audit: control chars removed', "bad text \u{20AC}", $repo->searchAudit(array('user' => 'bob'), 50, 0)['rows'][0]['details']);
+check('audit: text filter', 1, $repo->searchAudit(array('text' => 'HYPERLINK'), 50, 0)['total']);
+check('audit: date filter', 3, $repo->searchAudit(array('from' => date('Y-m-d'), 'to' => date('Y-m-d')), 50, 0)['total']);
+check('audit: users', array('admin', 'bob'), $repo->auditUsers());
+$db->exec("UPDATE managerscreen_audit SET created = '2000-01-01 00:00:00' WHERE username = 'bob'");
+$repo->pruneAudit(365);
+check('audit: old entries pruned', 2, $repo->searchAudit(array(), 50, 0)['total']);
+$auditCsv = ManagerScreenAudit::csv($repo->searchAudit(array('user' => 'admin'), 50, 0)['rows']);
+check('audit csv: BOM', "\xEF\xBB\xBF", substr($auditCsv, 0, 3));
+check('audit csv: readable event', 'Manager added', str_getcsv(explode("\n", trim($auditCsv))[1], ',', '"', '')[3]);
+$evil = array(array('created' => 'now', 'username' => '=cmd', 'ip' => '', 'event' => 'x', 'subject' => '@s', 'details' => '+d'));
+$cells = str_getcsv(explode("\n", trim(ManagerScreenAudit::csv($evil)))[1], ",", "\"", "");
+check('audit csv: formulas shown as text', array("'=cmd", "'@s", "'+d"), array($cells[1], $cells[4], $cells[5]));
+
+$groupsById = array(1 => array('id' => 1, 'name' => 'Sales', 'members' => array()));
+$base = array('extension' => '600', 'assistant' => '500', 'mode' => 'normal', 'enabled' => 1, 'screen_internal' => 1,
+    'screen_external' => 1, 'allowed_extensions' => array('601', '602'), 'allowed_groups' => array(1));
+check('audit: no change', array(), ManagerScreenAudit::managerChanges($base, $base, $groupsById));
+$changed = array('assistant' => '501', 'mode' => ManagerScreenEngine::MODE_ASSISTANT_ONLY, 'screen_external' => 0, 'allowed_extensions' => array('602', '603'),
+    'allowed_groups' => array()) + $base;
+check('audit: changes described', array(
+    'assistant 500 to 501', 'mode Normal to Block all (assistant only)', 'external calls not screened',
+    'allowed extensions added 603; removed 601', 'allowed groups removed Sales',
+), ManagerScreenAudit::managerChanges($base, $changed, $groupsById));
+check('audit: describe', true, strpos(ManagerScreenAudit::describeManager($base, $groupsById), 'allowed groups: Sales') !== false);
+check('audit: group changes', array('name "A" to "B"', 'members added 3; removed 1'),
+    ManagerScreenAudit::groupChanges(array('name' => 'A', 'members' => array('1', '2')), array('name' => 'B', 'members' => array('2', '3'))));
 
 $repo->uninstall();
 echo "$passed passed, $failed failed\n";

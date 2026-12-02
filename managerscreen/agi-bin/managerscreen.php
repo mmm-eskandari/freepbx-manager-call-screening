@@ -23,7 +23,14 @@ function ms_command($command)
 {
     fwrite(STDOUT, $command . "\n");
     fflush(STDOUT);
-    return (string) fgets(STDIN);
+    // FreePBX's FastAGI proxy ends the environment with two empty lines, so skip anything that is
+    // not an AGI status line (it starts with a 3-digit code). Otherwise every reply is one behind.
+    while (($line = fgets(STDIN)) !== false) {
+        if (preg_match('/^\d{3}[ -]/', $line)) {
+            return $line;
+        }
+    }
+    return '';
 }
 
 function ms_get($name)

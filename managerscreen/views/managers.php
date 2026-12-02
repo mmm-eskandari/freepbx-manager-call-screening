@@ -1,5 +1,8 @@
 <p>
     <a class="btn btn-primary" href="<?php echo ms_h(ms_url('edit')); ?>">+ Add Manager</a>
+    <?php if (count($managers) > 1) { ?>
+        <a class="btn btn-default" href="<?php echo ms_h(ms_url('copy')); ?>">Copy rules</a>
+    <?php } ?>
 </p>
 
 <?php if ($apply['removed']) { ?>
@@ -68,9 +71,6 @@
                 </td>
                 <td>
                     <a class="btn btn-default btn-sm" href="<?php echo ms_h(ms_url('edit', array('id' => $m['id']))); ?>">Edit</a>
-                    <?php if (count($managers) > 1) { ?>
-                        <a class="btn btn-default btn-sm" href="<?php echo ms_h(ms_url('copy', array('id' => $m['id']))); ?>">Copy rules</a>
-                    <?php } ?>
                     <a class="btn btn-default btn-sm" href="<?php echo ms_h(ms_url('edit', array('duplicate' => $m['id']))); ?>">Duplicate</a>
                     <form method="post" action="<?php echo ms_h(ms_url('managers')); ?>" class="ms-inline"
                           onsubmit="return confirm('Remove screening for this manager?');">

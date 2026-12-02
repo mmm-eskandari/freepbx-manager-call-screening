@@ -9,12 +9,14 @@ require_once __DIR__ . '/lib/Repository.php';
 require_once __DIR__ . '/lib/Importer.php';
 require_once __DIR__ . '/lib/Backup.php';
 require_once __DIR__ . '/lib/LogCsv.php';
+require_once __DIR__ . '/lib/Audit.php';
 
 class Managerscreen extends \FreePBX_Helpers implements \BMO
 {
     const LOG_DAYS = 180;
     const PAGE_SIZE = 50;
     const KEEP_SNAPSHOTS = 10;
+    const AUDIT_DAYS = 365;
 
     private $FreePBX;
     private $repository;
@@ -62,7 +64,7 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
         $this->repository->pruneLog(self::LOG_DAYS);
         $managers = $this->repository->getManagers();
         if (!$managers) {
-            $this->repository->saveApplied(array());
+            $this->recordApplied(array());
             return;
         }
         $applied = array();
@@ -101,7 +103,63 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
             }
             $applied[$number] = array('assistant' => $manager['assistant'], 'spliced' => $spliced);
         }
+        $this->recordApplied($applied);
+    }
+
+    /** Remember what Apply Config did, and note it in the activity log when it changed. */
+    private function recordApplied(array $applied)
+    {
+        $summary = function (array $list) {
+            $out = array();
+            foreach ($list as $extension => $row) {
+                $out[(string) $extension] = $row['assistant'] . '/' . (empty($row['spliced']) ? 0 : 1);
+            }
+            ksort($out);
+            return $out;
+        };
+        $before = $summary($this->repository->getApplied());
         $this->repository->saveApplied($applied);
+        $after = $summary($applied);
+        if ($before === $after) {
+            return;
+        }
+        $active = array();
+        $missing = array();
+        foreach ($applied as $extension => $row) {
+            if (empty($row['spliced'])) {
+                $missing[] = $extension;
+            } else {
+                $active[] = $extension . ' (assistant ' . $row['assistant'] . ')';
+            }
+        }
+        $stopped = array_diff(array_keys($before), array_map('strval', array_keys($applied)));
+        $details = 'Screening in the dialplan: ' . ($active ? implode(', ', $active) : 'none') . '.';
+        if ($missing) {
+            $details .= ' Not found in the dialplan: ' . implode(', ', $missing) . '.';
+        }
+        if ($stopped) {
+            $details .= ' Stopped: ' . implode(', ', $stopped) . '.';
+        }
+        $this->audit('applied', '', $details);
+    }
+
+    /** Write to the activity log. A problem here must never stop the change itself. */
+    private function audit($event, $subject, $details)
+    {
+        try {
+            $user = isset($_SESSION['AMP_user']) && is_object($_SESSION['AMP_user'])
+                && !empty($_SESSION['AMP_user']->username) ? (string) $_SESSION['AMP_user']->username : '';
+            $this->repository->addAudit(array(
+                'username' => $user !== '' ? $user : (PHP_SAPI === 'cli' ? 'system' : ''),
+                'ip' => isset($_SERVER['REMOTE_ADDR']) ? (string) $_SERVER['REMOTE_ADDR'] : '',
+                'event' => $event,
+                'subject' => $subject,
+                'details' => $details,
+            ));
+            $this->repository->pruneAudit(self::AUDIT_DAYS);
+        } catch (\Exception $e) {
+            // Ignored on purpose.
+        }
     }
 
     // ---- Web interface -----------------------------------------------------
@@ -123,13 +181,22 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
             case 'set_mode':
                 $mode = $this->post('mode');
                 if (array_key_exists($mode, \ManagerScreenEngine::modes())) {
+                    $before = $this->repository->getManager($this->post('id'));
                     $this->repository->setMode($this->post('id'), $mode);
+                    if ($before && $before['mode'] !== $mode) {
+                        $modes = \ManagerScreenEngine::modes();
+                        $this->audit('mode_changed', $before['extension'],
+                            'Mode ' . $modes[$before['mode']] . ' to ' . $modes[$mode] . '.');
+                    }
                     $this->flash('success', 'Mode changed. It is active now.');
                 }
                 $this->redirect('managers');
                 break;
             case 'export_log':
                 $this->handleExportLog();
+                break;
+            case 'export_audit':
+                $this->handleExportAudit();
                 break;
             case 'copy_apply':
                 $this->handleCopy();
@@ -145,6 +212,8 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
                 if ($manager) {
                     $this->createSnapshot('Before deleting manager ' . $manager['extension']);
                     $this->repository->deleteManager($manager['id']);
+                    $this->audit('manager_deleted', $manager['extension'],
+                        'Deleted. Was: ' . \ManagerScreenAudit::describeManager($manager, $this->repository->getGroups()) . '.');
                     needreload();
                     $this->flash('success', 'Manager removed. Screening has stopped. Click Apply Config to finish.');
                 }
@@ -159,6 +228,9 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
                 if (isset($groups[$id])) {
                     $this->createSnapshot('Before deleting group ' . $groups[$id]['name']);
                     $this->repository->deleteGroup($id);
+                    $this->audit('group_deleted', $groups[$id]['name'],
+                        'Deleted. Members were: ' . ($groups[$id]['members'] ? implode(', ', $groups[$id]['members']) : 'none')
+                        . '. It was also removed from every manager that allowed it.');
                     $this->flash('success', 'Group deleted. The change is active now.');
                 }
                 $this->redirect('groups');
@@ -195,6 +267,15 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
         }
         $before = $data['id'] ? $this->repository->getManager($data['id']) : null;
         $this->repository->saveManager($data);
+        $groups = $this->repository->getGroups();
+        if (!$before) {
+            $this->audit('manager_added', $data['extension'], 'Added. ' . \ManagerScreenAudit::describeManager($data, $groups) . '.');
+        } else {
+            $changes = \ManagerScreenAudit::managerChanges($before, $data, $groups);
+            if ($changes) {
+                $this->audit('manager_changed', $data['extension'], ucfirst(implode('; ', $changes)) . '.');
+            }
+        }
         // Only these two values are written into the dialplan.
         if (!$before || $before['extension'] !== $data['extension']) {
             needreload();
@@ -252,7 +333,21 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
             $this->redirect('managers');
         }
         $this->createSnapshot('Before copying rules from ' . $copy['source']['extension']);
+        $before = array();
+        foreach ($this->repository->getManagers() as $old) {
+            $before[(int) $old['id']] = $old;
+        }
         $this->repository->saveManagers($managers);
+        $groups = $this->repository->getGroups();
+        $lines = array();
+        foreach ($managers as $new) {
+            $old = isset($before[(int) $new['id']]) ? $before[(int) $new['id']] : null;
+            $changes = $old ? \ManagerScreenAudit::managerChanges($old, $new, $groups) : array();
+            $lines[] = $new['extension'] . ': ' . ($changes ? implode('; ', $changes) : 'changed');
+        }
+        $this->audit('rules_copied', $copy['source']['extension'] . ' to ' . implode(', ', array_column($managers, 'extension')),
+            'Copied from ' . $copy['source']['extension'] . ' (' . ($copy['input']['method'] === 'replace' ? 'replace' : 'add')
+            . '). ' . implode(' | ', $lines));
         $message = 'Rules copied to ' . implode(', ', array_column($managers, 'extension')) . '. ';
         if ($apply) {
             needreload();
@@ -265,6 +360,8 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
 
     private function handleExport()
     {
+        $this->audit('backup_downloaded', '', count($this->repository->getManagers()) . ' managers and '
+            . count($this->repository->getGroups()) . ' groups.');
         $this->download($this->exportSettings(), 'application/json',
             'managerscreen-backup-' . date('Y-m-d-His') . '.json');
     }
@@ -272,8 +369,26 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
     private function handleExportLog()
     {
         $result = $this->repository->searchLog($this->logFilters($_POST), \ManagerScreenLogCsv::MAX_ROWS, 0);
+        $this->audit('log_exported', '', count($result['rows']) . ' entries.');
         $this->download(\ManagerScreenLogCsv::build($result['rows']), 'text/csv',
             'managerscreen-calls-' . date('Y-m-d-His') . '.csv');
+    }
+
+    private function handleExportAudit()
+    {
+        $result = $this->repository->searchAudit($this->auditFilters($_POST), \ManagerScreenAudit::MAX_ROWS, 0);
+        $this->audit('activity_exported', '', count($result['rows']) . ' entries.');
+        $this->download(\ManagerScreenAudit::csv($result['rows']), 'text/csv',
+            'managerscreen-activity-' . date('Y-m-d-His') . '.csv');
+    }
+
+    private function auditFilters(array $request)
+    {
+        $filters = array();
+        foreach (array('event', 'user', 'text', 'from', 'to') as $key) {
+            $filters[$key] = isset($request[$key]) && is_scalar($request[$key]) ? (string) $request[$key] : '';
+        }
+        return $filters;
     }
 
     private function download($content, $type, $filename)
@@ -337,6 +452,9 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
         if ($plan['diff']['changed']) {
             $this->createSnapshot('Before restoring a backup');
             $this->repository->replaceSettings($plan['data']);
+            $this->audit('settings_restored', '', 'Replaced all settings with a backup of '
+                . count($plan['data']['managers']) . ' managers and ' . count($plan['data']['groups'])
+                . ' groups. A restore point was saved first.');
         }
         if ($plan['diff']['needs_apply']) {
             needreload();
@@ -380,7 +498,17 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
             $this->flash('danger', 'Enter a unique group name (up to 100 characters).');
             $this->redirect('group_edit', $id ? array('id' => $id) : array());
         }
-        $this->repository->saveGroup($id, $name, $this->postDigits('members'));
+        $groups = $this->repository->getGroups();
+        $members = $this->postDigits('members');
+        $this->repository->saveGroup($id, $name, $members);
+        if ($id && isset($groups[$id])) {
+            $changes = \ManagerScreenAudit::groupChanges($groups[$id], array('name' => $name, 'members' => $members));
+            if ($changes) {
+                $this->audit('group_changed', $name, ucfirst(implode('; ', $changes)) . '.');
+            }
+        } else {
+            $this->audit('group_added', $name, 'Added with ' . count(array_unique($members)) . ' members.');
+        }
         $this->flash('success', 'Group saved. The change is active now.');
         $this->redirect('groups');
     }
@@ -403,6 +531,8 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
             $imported[] = $manager['extension'];
         }
         if ($imported) {
+            $this->audit('rules_imported', implode(', ', $imported), 'Imported from pasted rules.'
+                . ($skipped ? ' Skipped: ' . implode(' | ', $skipped) : ''));
             needreload();
         }
         $message = $imported
@@ -417,7 +547,7 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
 
     public function showPage()
     {
-        $views = array('managers', 'edit', 'copy', 'groups', 'group_edit', 'tester', 'log', 'backup', 'help');
+        $views = array('managers', 'edit', 'copy', 'groups', 'group_edit', 'tester', 'log', 'audit', 'backup', 'help');
         $view = isset($_GET['view']) && in_array($_GET['view'], $views, true) ? $_GET['view'] : 'managers';
         // Import is now part of the Backup & Import tab; keep old links working.
         $importLink = isset($_GET['view']) && $_GET['view'] === 'import';
@@ -445,6 +575,7 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
             $isPreview = $this->post('ms_action') === 'copy_preview';
             $copy = $isPreview ? $this->buildCopyPlan($id) : null;
             $data['source'] = $this->repository->getManager($id);
+            $data['choose_source'] = $id === 0;
             $data['input'] = $copy ? $copy['input'] : array(
                 'targets' => array(), 'parts' => array('allowed_extensions', 'allowed_groups'), 'method' => 'add',
             );
@@ -460,6 +591,7 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
         } elseif ($view === 'help') {
             $data['version'] = $this->version();
             $data['log_days'] = self::LOG_DAYS;
+            $data['audit_days'] = self::AUDIT_DAYS;
         } elseif ($view === 'edit') {
             $form = isset($_SESSION['managerscreen_form']) ? $_SESSION['managerscreen_form'] : null;
             unset($_SESSION['managerscreen_form']);
@@ -486,6 +618,18 @@ class Managerscreen extends \FreePBX_Helpers implements \BMO
                 : array('id' => 0, 'name' => '', 'members' => array());
         } elseif ($view === 'tester') {
             $data += $this->runTest();
+        } elseif ($view === 'audit') {
+            $this->repository->pruneAudit(self::AUDIT_DAYS);
+            $filters = $this->auditFilters($_GET);
+            $number = max(1, (int) $this->get('p'));
+            $result = $this->repository->searchAudit($filters, self::PAGE_SIZE, ($number - 1) * self::PAGE_SIZE);
+            $data['filters'] = $filters;
+            $data['page_number'] = $number;
+            $data['page_count'] = max(1, (int) ceil($result['total'] / self::PAGE_SIZE));
+            $data['total'] = $result['total'];
+            $data['rows'] = $result['rows'];
+            $data['audit_users'] = $this->repository->auditUsers();
+            $data['audit_days'] = self::AUDIT_DAYS;
         } elseif ($view === 'log') {
             $this->repository->pruneLog(self::LOG_DAYS);
             $filters = $this->logFilters($_GET);

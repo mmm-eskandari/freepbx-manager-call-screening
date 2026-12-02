@@ -41,7 +41,7 @@
 <h3>4. Groups, copying and duplicating</h3>
 <ul>
     <li><strong>Allowed Groups:</strong> use a group for callers that several managers share. Changing the group updates all of them.</li>
-    <li><strong>Copy rules:</strong> copies one manager's rules to other managers, once. <em>Add to existing</em> keeps their allowed callers. <em>Replace</em> removes callers that the source does not have. Check the preview before you apply.</li>
+    <li><strong>Copy rules:</strong> the button next to Add Manager. Choose the manager to copy from, then the targets. It copies one manager's rules to other managers, once. <em>Add to existing</em> keeps their allowed callers. <em>Replace</em> removes callers that the source does not have. Check the preview before you apply.</li>
     <li><strong>Duplicate:</strong> creates a new manager that starts with another manager's settings.</li>
     <li><strong>Import:</strong> on the Backup &amp; Import tab, adds managers from supported hand-written rules in extensions_custom.conf.</li>
 </ul>
@@ -89,6 +89,7 @@
     </tbody>
 </table>
 <p>Call log entries are deleted after <?php echo (int) $log_days; ?> days. <strong>Export to CSV</strong> on the Call Log tab saves the filtered entries for Excel. A value that could run as a formula starts with an apostrophe.</p>
+<p>The <a href="<?php echo ms_h(ms_url('audit')); ?>">Activity Log</a> tab records who added, changed or deleted managers and groups, mode changes, copies, imports, restores, downloads and Apply Config, with the user name and IP address. Entries are deleted after <?php echo (int) $audit_days; ?> days. It can be exported to CSV too. Calls are in the Call Log.</p>
 
 <h3>9. About</h3>
 <p>

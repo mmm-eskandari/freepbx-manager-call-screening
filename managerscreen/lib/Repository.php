@@ -65,6 +65,15 @@ class ManagerScreenRepository
                 reason VARCHAR(190) NOT NULL,
                 data MEDIUMTEXT NOT NULL
             )",
+            "managerscreen_audit (
+                id $id,
+                created DATETIME NOT NULL,
+                username VARCHAR(80) NOT NULL DEFAULT '',
+                ip VARCHAR(45) NOT NULL DEFAULT '',
+                event VARCHAR(30) NOT NULL,
+                subject VARCHAR(190) NOT NULL DEFAULT '',
+                details TEXT NOT NULL
+            )",
             "managerscreen_applied (
                 extension VARCHAR(20) NOT NULL PRIMARY KEY,
                 assistant VARCHAR(20) NOT NULL,
@@ -78,7 +87,7 @@ class ManagerScreenRepository
 
     public function uninstall()
     {
-        foreach (array('managers', 'allowed', 'groups', 'group_members', 'log', 'snapshots', 'applied') as $name) {
+        foreach (array('managers', 'allowed', 'groups', 'group_members', 'log', 'snapshots', 'applied', 'audit') as $name) {
             $this->db->exec("DROP TABLE IF EXISTS managerscreen_$name");
         }
     }
@@ -382,6 +391,74 @@ class ManagerScreenRepository
     public function pruneLog($days)
     {
         $this->run('DELETE FROM managerscreen_log WHERE created < ?',
+            array(date('Y-m-d H:i:s', time() - (int) $days * 86400)));
+    }
+
+    // ---- Activity log ------------------------------------------------------
+
+    public function addAudit(array $entry)
+    {
+        $limits = array('username' => 80, 'ip' => 45, 'event' => 30, 'subject' => 190, 'details' => 4000);
+        $values = array(date('Y-m-d H:i:s'));
+        foreach ($limits as $column => $length) {
+            $value = isset($entry[$column]) ? (string) $entry[$column] : '';
+            $value = preg_replace('/[^\x20-\x7E\x{80}-\x{10FFFF}]/u', '', $value);
+            if ($value === null) {
+                $value = '';
+            }
+            preg_match('/^.{0,' . $length . '}/u', $value, $m);
+            $values[] = $m[0];
+        }
+        $this->run('INSERT INTO managerscreen_audit (created, username, ip, event, subject, details)
+            VALUES (?, ?, ?, ?, ?, ?)', $values);
+    }
+
+    /**
+     * @param array $filters event, user, text (subject or details), from (Y-m-d), to (Y-m-d)
+     * @return array rows, total
+     */
+    public function searchAudit(array $filters, $limit, $offset)
+    {
+        $where = array();
+        $params = array();
+        if (!empty($filters['event'])) {
+            $where[] = 'event = ?';
+            $params[] = $filters['event'];
+        }
+        if (!empty($filters['user'])) {
+            $where[] = 'username = ?';
+            $params[] = $filters['user'];
+        }
+        if (!empty($filters['text'])) {
+            $where[] = '(subject LIKE ? OR details LIKE ?)';
+            $like = '%' . $filters['text'] . '%';
+            array_push($params, $like, $like);
+        }
+        if (!empty($filters['from'])) {
+            $where[] = 'created >= ?';
+            $params[] = $filters['from'] . ' 00:00:00';
+        }
+        if (!empty($filters['to'])) {
+            $where[] = 'created <= ?';
+            $params[] = $filters['to'] . ' 23:59:59';
+        }
+        $sql = $where ? ' WHERE ' . implode(' AND ', $where) : '';
+        $total = $this->all("SELECT COUNT(*) AS c FROM managerscreen_audit$sql", $params);
+        $rows = $this->all("SELECT * FROM managerscreen_audit$sql ORDER BY id DESC LIMIT "
+            . (int) $limit . ' OFFSET ' . (int) $offset, $params);
+        return array('rows' => $rows, 'total' => (int) $total[0]['c']);
+    }
+
+    /** @return array The user names that appear in the activity log */
+    public function auditUsers()
+    {
+        return array_column($this->all("SELECT DISTINCT username FROM managerscreen_audit
+            WHERE username <> '' ORDER BY username"), 'username');
+    }
+
+    public function pruneAudit($days)
+    {
+        $this->run('DELETE FROM managerscreen_audit WHERE created < ?',
             array(date('Y-m-d H:i:s', time() - (int) $days * 86400)));
     }
 

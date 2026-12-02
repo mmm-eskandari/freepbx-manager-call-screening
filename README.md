@@ -2,7 +2,7 @@
 
 Screens calls to managers. Allowed callers are put through; everyone else goes to the assistant.
 
-**Status:** version 16.0.3.0. Tested locally with stand-ins for FreePBX and Asterisk.
+**Status:** version 16.0.4.0. Tested locally with stand-ins for FreePBX and Asterisk.
 **Not yet tested with real calls.** Version 16.0.1.0 installed successfully on FreePBX 16.0.50 with PHP 7.4.16.
 
 ## Features
@@ -16,6 +16,7 @@ Screens calls to managers. Allowed callers are put through; everyone else goes t
 - Automatic restore points before a restore, delete, copy or import
 - Labels for managers that are waiting for Apply Config
 - Call log export to CSV
+- Activity Log: who added, changed or deleted what, kept for 365 days, with CSV export
 - Built-in Help tab
 - Rule tester and call log (entries are kept for 180 days)
 - Import from `extensions_custom.conf`
@@ -123,18 +124,18 @@ This only disables the module and keeps its data. To remove it, see [Uninstall c
 
 ## Uninstall completely
 
-This removes the module, its settings, restore points and call log from the PBX. **Deleted data cannot be recovered
+This removes the module, its settings, restore points, call log and activity log from the PBX. **Deleted data cannot be recovered
 without a backup.** Do this outside busy hours. Run the commands as root, one at a time, and stop if one fails.
 
 ### 1. Back up
 
 - Make a FreePBX backup (**Admin > Backup & Restore**). It does not include this module's data.
 - On the **Backup & Import** tab, click **Download backup** to save managers and groups.
-- To keep the call log, use **Export to CSV** on the **Call Log** tab (up to 50,000 entries per export).
+- To keep the call log, use **Export to CSV** on the **Call Log** tab (up to 50,000 entries per export). The same works on the **Activity Log** tab.
 - To keep a copy of all the module's tables, including the full call log and restore points:
 
   ```bash
-  (umask 077; mysqldump asterisk managerscreen_managers managerscreen_allowed managerscreen_groups     managerscreen_group_members managerscreen_log managerscreen_snapshots managerscreen_applied     > /root/managerscreen-before-uninstall.sql)
+  (umask 077; mysqldump asterisk managerscreen_managers managerscreen_allowed managerscreen_groups     managerscreen_group_members managerscreen_log managerscreen_snapshots managerscreen_applied     managerscreen_audit > /root/managerscreen-before-uninstall.sql)
   ls -l /root/managerscreen-before-uninstall.sql
   ```
 
