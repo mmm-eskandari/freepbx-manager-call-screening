@@ -2,6 +2,11 @@
 
 Screens calls to managers. Allowed callers are put through; everyone else goes to the assistant.
 
+> **Under development and testing.** This module is still being built and has not been proven on real calls.
+> Try it on a test system or with spare extensions first, and keep your old rules until the tests below pass.
+> **Contributions are welcome:** bug reports, test results from your PBX, ideas and pull requests.
+> Please open an issue or a pull request on GitHub. Thank you to everyone who tests and helps!
+
 **Status:** version 16.0.4.0. Tested locally with stand-ins for FreePBX and Asterisk.
 **Not yet tested with real calls.** Version 16.0.1.0 installed successfully on FreePBX 16.0.50 with PHP 7.4.16.
 
